@@ -31,6 +31,7 @@ final class Adder {
     private let keepAlive = KeepAlive()
     private var songs: [QueuedSong] = []
     private var queue: SongQueue?
+    private var areSongsIn = false
 
     private struct Step: Decodable {
         var step: String
@@ -88,7 +89,16 @@ final class Adder {
     }
 
     private func finish(_ outcome: Core.Outcome) {
+        songsAreIn()
         if outcome.restarting { waitForRestart() } else { phase = .needsRestart }
+    }
+
+    /// Takes the songs off the list, and remembers to say so after the restart.
+    private func songsAreIn() {
+        guard !areSongsIn else { return }
+        areSongsIn = true
+        LastAdded.save(songs.count)
+        queue?.remove(Set(songs.map(\.id)))
     }
 
     /// The iPhone said it would, so it should be off within seconds. If this app is still here a
@@ -142,6 +152,7 @@ final class Adder {
         canCancel = true
         current = songs.first
         currentPart = 0
+        areSongsIn = false
         keepAlive.start()
         UIApplication.shared.isIdleTimerDisabled = true
         Task {
@@ -186,11 +197,10 @@ final class Adder {
             show("Putting it in place", part: 0.96)
             canCancel = false
         case "restarting":
-            // From here on the iPhone can go down any moment, so this is where the songs leave the list.
+            // From here on the iPhone can go down any moment, so this can't wait for the end.
             show("Restarting your iPhone", part: 1)
             canCancel = false
-            LastAdded.save(songs.count)
-            queue?.remove(Set(songs.map(\.id)))
+            songsAreIn()
         default:
             break
         }

@@ -16,10 +16,10 @@ shoot() { # name, appearance
     sleep 5
     xcrun simctl io "$device" screenshot "shots/$1-$2.png" >/dev/null 2>&1
 }
-for name in empty songs added setup settings edit all copying restarting offline again; do
+for name in empty songs added setup pair code settings edit all copying restarting offline again; do
     shoot "$name" light
 done
-for name in empty songs setup edit; do
+for name in empty songs code edit; do
     shoot "$name" dark
 done
 ls shots

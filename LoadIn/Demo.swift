@@ -5,6 +5,9 @@ import SwiftUI
 enum Demo {
     static var name: String? { UserDefaults.standard.string(forKey: "demo") }
 
+    /// The steps after the VPN need it on.
+    static var hasVPN: Bool { name == "pair" || name == "code" }
+
     @MainActor
     static func setUp(_ app: AppModel) {
         guard let name else { return }
@@ -38,7 +41,10 @@ enum Demo {
         }
         switch name {
         case "added": app.justAdded = 3
-        case "setup": app.sheet = .setup
+        case "setup", "pair": app.sheet = .setup
+        case "code":
+            app.pairing.pretend("408153")
+            app.sheet = .setup
         case "settings": app.sheet = .settings
         case "edit": app.sheet = .edit(app.queue.songs[0].id)
         case "all": app.sheet = .editAll

@@ -9,6 +9,7 @@ struct LoadInApp: App {
     var body: some Scene {
         WindowGroup {
             MainView()
+                .tint(Look.accent)
                 .environment(app)
                 .onOpenURL { app.open($0) }
                 .onChange(of: scenePhase) { _, phase in
@@ -49,7 +50,7 @@ final class AppModel {
     private var addWhenReady = false
 
     init() {
-        Look.setUpTitles()
+        Look.setUp()
         Task {
             try? await Core.perform(["do": "log", "path": Files.log.filePath])
             let system = ProcessInfo.processInfo.operatingSystemVersion

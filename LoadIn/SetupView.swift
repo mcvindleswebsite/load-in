@@ -19,7 +19,7 @@ struct SetupView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    if ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27 {
+                    if Device.isTooOld {
                         Text("This needs iOS 27 or later. Before that, an iPhone can’t pair with itself.")
                             .fontWeight(.semibold)
                     }

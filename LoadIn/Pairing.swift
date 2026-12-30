@@ -113,6 +113,16 @@ final class Pairing {
     }
 }
 
+#if DEBUG
+extension Pairing {
+    /// For screenshots.
+    func pretend(_ code: String) {
+        self.code = code
+        phase = .waiting
+    }
+}
+#endif
+
 /// Tells the local network, and so Settings, that this app can be paired with.
 private final class Advert: NSObject, NetServiceDelegate {
     private let service: NetService

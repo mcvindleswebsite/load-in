@@ -60,8 +60,19 @@ final class Device {
         }
     }
 
+    /// iOS 27 is the first that lets an iPhone pair with an app on it.
+    static var isTooOld: Bool {
+        #if DEBUG
+        if Demo.name != nil { return false }
+        #endif
+        return ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27
+    }
+
     static var hasLocalDevVPN: Bool {
-        URL(string: "localdevvpn://").map { UIApplication.shared.canOpenURL($0) } ?? false
+        #if DEBUG
+        if Demo.name != nil { return true }
+        #endif
+        return URL(string: "localdevvpn://").map { UIApplication.shared.canOpenURL($0) } ?? false
     }
 
     /// Opens Settings, on the Developer Mode page if iOS goes along with it.
@@ -76,6 +87,9 @@ final class Device {
 
     /// LocalDevVPN gives the phone an address that starts with 10.7.
     private static func findsVPN() -> Bool {
+        #if DEBUG
+        if Demo.hasVPN { return true }
+        #endif
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0 else { return false }
         defer { freeifaddrs(list) }

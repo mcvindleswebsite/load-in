@@ -4,6 +4,13 @@ import SwiftUI
 /// backstage: Congo blue is the gel for the lights that stay on in the dark, and spike yellow the
 /// tape that marks where things go.
 enum Look {
+    /// Congo blue, lighter in the dark. It's here and not in the asset catalogue because iOS falls
+    /// back to its own blue for an accent colour from there.
+    static let accent = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.49, green: 0.42, blue: 1, alpha: 1)
+            : UIColor(red: 0.24, green: 0.13, blue: 0.9, alpha: 1)
+    })
     static let spike = Color(red: 1, green: 0.83, blue: 0.15)
     /// Behind the slot, whatever the phone's appearance.
     static let blackout = Color(red: 0.075, green: 0.045, blue: 0.235)
@@ -17,9 +24,11 @@ enum Look {
         .system(size: size, weight: .black).width(.compressed)
     }
 
-    /// The navigation title, in the same type.
+    /// For what SwiftUI leaves to UIKit: the navigation title in the same type, and alerts in the
+    /// same blue.
     @MainActor
-    static func setUpTitles() {
+    static func setUp() {
+        UIWindow.appearance().tintColor = UIColor(accent)
         let font = UIFont.systemFont(ofSize: 40, weight: .black, width: .compressed)
         UINavigationBar.appearance().largeTitleTextAttributes = [
             .font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: font),

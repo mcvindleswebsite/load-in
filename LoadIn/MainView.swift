@@ -35,6 +35,7 @@ struct MainView: View {
         }
         .fullScreenCover(isPresented: isAdding) {
             AddingView()
+                .tint(Look.accent)
         }
     }
 
@@ -52,7 +53,6 @@ struct MainView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     notices
-                        .padding(.horizontal)
                     EmptyQueue { isChoosing = true }
                         .padding(.top, 56)
                 }
@@ -88,6 +88,7 @@ struct MainView: View {
             if let count = app.justAdded { AddedNotice(count: count) }
             if !app.device.isPaired { SetupNotice() }
         }
+        .padding(.horizontal)
         .padding(.vertical, 8)
     }
 
@@ -113,7 +114,7 @@ private struct EmptyQueue: View {
 
     var body: some View {
         VStack(spacing: 28) {
-            SlotView(part: 0.3, size: 132, line: .accentColor) {
+            SlotView(part: 0.3, size: 132, line: Look.accent) {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(.tertiary, style: StrokeStyle(lineWidth: 2, dash: [7, 6]))
                     .overlay(alignment: .top) {

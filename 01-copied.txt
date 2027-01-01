@@ -1,0 +1,97 @@
+Attributes: Application, 0x115a69400, pid: 20907, label: 'Load In'
+Element subtree:
+ →Application, 0x115a69400, pid: 20907, label: 'Load In'
+    Window (Main), 0x115a7c8c0, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x115a7c780, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x115a7ca00, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x115a7cb40, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x115a7cc80, {{0.0, 0.0}, {402.0, 874.0}}
+              Other, 0x115a7cdc0, {{0.0, 0.0}, {402.0, 874.0}}
+                NavigationBar, 0x115a7cf00, {{0.0, 62.0}, {402.0, 108.0}}, identifier: 'Load In'
+                  Button, 0x115a7d040, {{20.0, 66.0}, {41.3, 36.0}}, label: 'Settings'
+                  Button, 0x115a7d180, {{77.3, 66.0}, {41.3, 36.0}}, label: 'Playlists'
+                  Button, 0x115a7d2c0, {{288.0, 66.0}, {40.7, 36.0}}, label: 'Edit all'
+                  Button, 0x115a7d540, {{344.7, 66.0}, {37.3, 36.0}}, label: 'Choose songs'
+                  StaticText, 0x115a7d680, {{16.0, 116.0}, {105.7, 48.0}}, label: 'Load In'
+                Other, 0x115a7d7c0, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x115a7d900, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x115a7da40, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x115a7db80, {{0.0, 0.0}, {402.0, 874.0}}
+                        CollectionView, 0x115a7e1c0, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x115a7e300, {{0.0, -1578.0}, {402.0, 3830.3}}
+                          Other, 0x115a7e440, {{0.0, 0.0}, {402.0, 874.0}}
+                            Other, 0x115a7e580, {{0.0, 0.0}, {402.0, 170.8}}
+                          Other, 0x115a7fd40, {{0.0, 0.0}, {402.0, 874.0}}
+                          Cell, 0x115a7fe80, {{0.0, 170.0}, {402.0, 88.3}}
+                            Other, 0x115a7ea80, {{0.0, 170.0}, {402.0, 88.3}}
+                              Other, 0x115a7f480, {{0.0, 170.0}, {402.0, 88.3}}
+                                Other, 0x115a7f5c0, {{0.0, 170.0}, {402.0, 88.3}}
+                            Other, 0x115a7fc00, {{0.0, 170.0}, {402.0, 88.3}}
+                              Other, 0x115a7f700, {{0.0, 170.0}, {402.0, 88.3}}
+                                Other, 0x115a7fac0, {{0.0, 170.0}, {402.0, 88.3}}
+                                  Button, 0x115a7f980, {{0.0, 170.0}, {402.0, 88.3}}, label: 'Set up your iPhone, Once, about two minutes'
+                                    Image, 0x115a7f840, {{39.0, 202.7}, {14.0, 23.0}}, identifier: 'iphone.gen3', label: 'iphone.gen3'
+                                    StaticText, 0x115a7ebc0, {{74.0, 194.0}, {149.3, 20.3}}, label: 'Set up your iPhone'
+                                    StaticText, 0x115a7ed00, {{74.0, 216.3}, {171.3, 18.0}}, label: 'Once, about two minutes'
+                                    Image, 0x115a7f340, {{362.7, 208.3}, {6.7, 11.7}}, identifier: 'chevron.right', label: 'Forward'
+                          Cell, 0x115a7ee40, {{0.0, 258.3}, {402.0, 82.0}}
+                            Other, 0x115a7f200, {{0.0, 258.3}, {402.0, 82.0}}
+                              Other, 0x115a7f0c0, {{0.0, 258.3}, {402.0, 82.0}}
+                            Other, 0x115a7ef80, {{0.0, 258.3}, {402.0, 82.0}}
+                              Other, 0x115a7e940, {{0.0, 258.3}, {402.0, 82.0}}
+                                Other, 0x115a7e6c0, {{0.0, 258.3}, {402.0, 82.0}}
+                                  Button, 0x115a7e800, {{0.0, 258.3}, {402.0, 82.0}}, label: 'Late Night Demo, Vindle, Tapes, 3:05'
+                                    Image, 0x115a7dcc0, {{16.0, 273.3}, {52.0, 52.0}}
+                                    StaticText, 0x115a7e080, {{82.0, 279.2}, {128.3, 20.3}}, label: 'Late Night Demo'
+                                    StaticText, 0x115a7df40, {{82.0, 301.5}, {43.0, 18.0}}, label: 'Vindle'
+                                    StaticText, 0x115a7de00, {{133.0, 301.5}, {40.7, 18.0}}, label: 'Tapes'
+                                    StaticText, 0x115a7d400, {{354.0, 290.3}, {32.0, 18.0}}, label: '3:05'
+                          Cell, 0x115b38000, {{0.0, 340.3}, {402.0, 82.0}}
+                            Other, 0x115b38140, {{0.0, 340.3}, {402.0, 82.0}}
+                              Other, 0x115b38280, {{0.0, 340.3}, {402.0, 82.0}}
+                            Other, 0x115b383c0, {{0.0, 340.3}, {402.0, 82.0}}
+                              Other, 0x115b38500, {{0.0, 340.3}, {402.0, 82.0}}
+                                Other, 0x115b38640, {{0.0, 340.3}, {402.0, 82.0}}
+                                  Button, 0x115b38780, {{0.0, 340.3}, {402.0, 82.0}}, label: 'Parking Lot, 2 AM, Explicit, Vindle, Tapes, 3:34'
+                                    Image, 0x115b388c0, {{16.0, 355.3}, {52.0, 52.0}}
+                                    StaticText, 0x115b38a00, {{82.0, 361.2}, {134.3, 20.3}}, label: 'Parking Lot, 2 AM'
+                                    Image, 0x115b38b40, {{223.0, 365.3}, {12.0, 12.0}}, identifier: 'e.square.fill', label: 'Explicit'
+                                    StaticText, 0x115b38c80, {{82.0, 383.5}, {43.0, 18.0}}, label: 'Vindle'
+                                    StaticText, 0x115b38dc0, {{133.0, 383.5}, {40.7, 18.0}}, label: 'Tapes'
+                                    StaticText, 0x115b38f00, {{354.0, 372.3}, {32.0, 18.0}}, label: '3:34'
+                          Other, 0x115b39040, {{82.0, 339.3}, {304.0, 1.0}}
+                          Cell, 0x115b39180, {{0.0, 422.3}, {402.0, 82.0}}
+                            Other, 0x115b392c0, {{0.0, 422.3}, {402.0, 82.0}}
+                              Other, 0x115b39400, {{0.0, 422.3}, {402.0, 82.0}}
+                            Other, 0x115b39540, {{0.0, 422.3}, {402.0, 82.0}}
+                              Other, 0x115b39680, {{0.0, 422.3}, {402.0, 82.0}}
+                                Other, 0x115b397c0, {{0.0, 422.3}, {402.0, 82.0}}
+                                  Button, 0x115b39900, {{0.0, 422.3}, {402.0, 82.0}}, label: 'Encore (Board Mix), Vindle & The Load-Outs, Live at the Arena, 5:41'
+                                    Image, 0x115b39a40, {{16.0, 437.3}, {52.0, 52.0}}
+                                    StaticText, 0x115b39b80, {{82.0, 443.2}, {145.7, 20.3}}, label: 'Encore (Board Mix)'
+                                    StaticText, 0x115b39cc0, {{82.0, 465.5}, {164.3, 18.0}}, label: 'Vindle & The Load-Outs'
+                                    StaticText, 0x115b39e00, {{254.3, 465.5}, {57.0, 18.0}}, label: 'Live at the Arena'
+                                    StaticText, 0x115b39f40, {{354.0, 454.3}, {32.0, 18.0}}, label: '5:41'
+                          Other, 0x115b3a080, {{82.0, 421.3}, {304.0, 1.0}}
+                          Other, 0x115b3a1c0, {{82.0, 503.3}, {304.0, 1.0}}
+                          Other, 0x115b3a300, {{369.0, 116.0}, {30.0, 657.7}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                            Other, 0x115b3a440, {{396.0, 763.7}, {3.0, 7.0}}
+                          Other, 0x115b3a580, {{369.0, 116.0}, {30.0, 657.7}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                            Other, 0x115b3a6c0, {{396.0, 763.7}, {3.0, 7.0}}
+                        Button, 0x115b3a800, {{20.0, 781.7}, {362.0, 50.3}}, label: 'Add 3 songs to Music'
+                Other, 0x115b3a940, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x115b3aa80, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x115b3abc0, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x115b3ad00, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x115b3ae40, {{0.0, 0.0}, {402.0, 874.0}}
+            Image, 0x115b3af80, {{58.0, 477.0}, {286.0, 220.0}}, identifier: 'music.note.list', label: 'Playlist'
+            StaticText, 0x115b3b0c0, {{172.3, 520.6}, {57.3, 40.7}}, label: 'Sent'
+            StaticText, 0x115b3b200, {{48.2, 571.2}, {305.7, 42.3}}, label: 'Once Mom opens the file in Load In, the playlist there is the same as yours.'
+            Button, 0x115b3b340, {{28.0, 777.7}, {346.0, 50.3}}, label: 'Done'
+Path to element:
+ →Application, 0x115a69400, pid: 20907, label: 'Load In'
+Query chain:
+ →Find: Target Application 'com.mcvindle.loadin'
+  Output: {
+    Application, 0x115b3b480, pid: 20907, label: 'Load In'
+  }

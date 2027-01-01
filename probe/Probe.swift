@@ -19,59 +19,77 @@ final class Probe: XCTestCase {
         continueAfterFailure = true
     }
 
-    func test1Compose() {
+    func test1Copy() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "text"]
         app.launch()
-        sleep(10)
-        look(app, "compose")
-        for format in ["identifier == 'sendButton'", "label == 'Send'", "label == 'send'", "identifier CONTAINS[c] 'send'"] {
-            let send = any(app, format)
-            if send.exists, send.isHittable {
-                send.tap()
-                sleep(4)
-                look(app, "sent")
-                break
-            }
-        }
+        let copy = any(app, "identifier == 'actionGroupCell' AND label == 'Copy'")
+        print("PROBE share sheet: \(copy.waitForExistence(timeout: 30))")
+        sleep(1)
+        if copy.exists { copy.tap() }
+        sleep(3)
+        look(app, "copied")
     }
 
     func test2Messages() {
         let messages = XCUIApplication(bundleIdentifier: "com.apple.MobileSMS")
         messages.launch()
         sleep(6)
-        look(messages, "messages")
+        let talk = messages.cells.firstMatch
+        if talk.exists { talk.tap(); sleep(3) }
+        let field = any(messages, "identifier == 'messageBodyField'")
+        field.tap()
+        sleep(3)
+        look(messages, "field")
         for name in ["Continue", "Not Now", "OK"] {
             let button = messages.buttons[name]
             if button.exists { button.tap(); sleep(2) }
         }
-        let talk = messages.cells.firstMatch
-        if talk.exists { talk.tap(); sleep(4); look(messages, "talk") }
-        let file = any(messages, "label CONTAINS 'Tapes' OR label CONTAINS 'loadin' OR label CONTAINS 'Load In playlist'")
-        if file.exists {
-            file.tap()
-            sleep(4)
-            look(messages, "tapped")
-            openIt(messages)
+        let paste = any(messages, "label == 'Paste'")
+        for _ in 0..<3 where !paste.exists {
+            field.press(forDuration: 1.2)
+            sleep(2)
         }
+        look(messages, "menu")
+        guard paste.exists else { return }
+        paste.tap()
+        sleep(4)
+        look(messages, "pasted")
+        let send = any(messages, "identifier == 'sendButton' OR label == 'Send' OR label == 'send'")
+        if send.exists { send.tap() }
+        sleep(5)
+        look(messages, "sent")
+        let transcript = messages.collectionViews["TranscriptCollectionView"]
+        let file = transcript.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Tapes' OR label CONTAINS[c] 'loadin' OR label CONTAINS 'Load In'")).firstMatch
+        print("PROBE bubble: \(file.exists)")
+        if file.exists { file.tap() } else { transcript.cells.element(boundBy: max(0, transcript.cells.count - 1)).tap() }
+        sleep(5)
+        look(messages, "tapped")
+        openIt(messages)
     }
 
-    func test3Files() {
-        let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
-        files.launch()
+    func test3Contact() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "playlists"]
+        app.launch()
         sleep(6)
-        look(files, "files")
-        for name in ["Browse", "On My iPhone"] {
-            let place = any(files, "label == '\(name)'")
-            if place.exists { place.tap(); sleep(2); look(files, "in") }
+        let person = any(app, "label CONTAINS 'Goes to'")
+        print("PROBE goes to: \(person.exists)")
+        guard person.exists else { return look(app, "nobody") }
+        person.tap()
+        sleep(5)
+        look(app, "contacts")
+        // One with several numbers, then one with a single one.
+        for name in ["Kate Bell", "John Appleseed", "Anna Haro"] {
+            let contact = any(app, "label CONTAINS '\(name)'")
+            guard contact.exists, contact.isHittable else { continue }
+            contact.tap()
+            sleep(3)
+            look(app, "chosen")
+            break
         }
-        let file = any(files, "label BEGINSWITH 'Tapes'")
-        if file.exists {
-            file.tap()
-            sleep(5)
-            look(files, "tapped")
-            openIt(files)
-        }
+        let number = any(app, "label CONTAINS '555' AND elementType != 48")
+        if number.exists, number.isHittable { number.tap(); sleep(3); look(app, "number") }
     }
 
     /// From a preview to Load In, whichever way there is.

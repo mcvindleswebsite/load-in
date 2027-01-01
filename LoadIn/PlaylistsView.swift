@@ -43,6 +43,7 @@ struct PlaylistsView: View {
                     }
                 }
             }
+            .listSectionSpacing(16)
         }
     }
 }
@@ -133,6 +134,8 @@ private struct LinkSection: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        }
+        Section {
             Button {
                 app.start(.send(link.id))
             } label: {
@@ -145,7 +148,6 @@ private struct LinkSection: View {
             .controlSize(.large)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
-            .padding(.top, 12)
         } footer: {
             Text("Change the playlist in Music, then send it. New files go along in original quality.")
         }

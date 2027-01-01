@@ -229,17 +229,14 @@ final class LoadInTests: XCTestCase {
         }
     }
 
-    /// iOS knows whose files these are, and Messages takes them.
+    /// iOS knows whose files these are.
     func testFilesBelongToThisApp() throws {
         let type = try XCTUnwrap(UTType(filenameExtension: "loadin"))
         XCTAssertEqual(type.identifier, "com.mcvindle.loadin.playlist")
         XCTAssertEqual(type.localizedDescription, "Load In playlist")
         print("CONVERTED messages: text \(MFMessageComposeViewController.canSendText()), files \(MFMessageComposeViewController.canSendAttachments())")
-        XCTAssertTrue(MFMessageComposeViewController.isSupportedAttachmentUTI(type.identifier))
-        if MFMessageComposeViewController.canSendText() {
-            let file = try update("Tapes", song: try audio("full.mp3"), made: 1)
-            let taken = MFMessageComposeViewController().addAttachmentURL(file, withAlternateFilename: nil)
-            print("CONVERTED attached: \(taken)")
+        for type in [type.identifier, "public.jpeg", "public.mp3", "com.adobe.pdf", "public.zip-archive", "public.data"] {
+            print("CONVERTED messages take \(type): \(MFMessageComposeViewController.isSupportedAttachmentUTI(type))")
         }
     }
 

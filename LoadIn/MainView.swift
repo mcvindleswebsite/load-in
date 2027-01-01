@@ -115,7 +115,7 @@ struct MainView: View {
             }
             if let updated {
                 if updated.leftOut.isEmpty {
-                    DoneNotice(title: "“\(updated.name)” is up to date", text: "It’s in Music under Playlists.") { app.justUpdated = nil }
+                    DoneNotice(title: "“\(updated.name)” is up to date", text: "Under Playlists in Music.") { app.justUpdated = nil }
                 } else {
                     Notice(symbol: "exclamationmark.triangle", title: "“\(updated.name)” is updated", text: "\(songs(updated.leftOut.count)) missing") {
                         app.sheet = .incoming(updated.id)
@@ -239,7 +239,8 @@ private struct DoneNotice: View {
                 Text(text)
                     .font(.subheadline)
             }
-            Spacer()
+            .layoutPriority(1)
+            Spacer(minLength: 0)
             Button("Open Music") {
                 dismiss()
                 if let music = URL(string: "music://") { openURL(music) }

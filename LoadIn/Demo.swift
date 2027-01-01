@@ -66,6 +66,7 @@ enum Demo {
         let new = Incoming(folder: "", id: 7, name: "Tapes", songs: 32, files: 5, done: false, leftOut: [])
         var current = new
         current.done = true
+        current.files = 0
         var incomplete = current
         incomplete.leftOut = [
             Incoming.Missing(title: "Parking Lot, 2 AM", artist: "Vindle", store: 1),

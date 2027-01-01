@@ -344,6 +344,8 @@ fn describe_outcome(outcome: &Outcome) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::{Comparison, Listed};
+    use crate::share::Collected;
 
     fn ask(request: Value) -> Value {
         let request = CString::new(request.to_string()).unwrap();
@@ -371,6 +373,33 @@ mod tests {
         let items = super::items(vec![add(Some(&cover)), add(None), add(Some(&cover))]).unwrap();
         assert_eq!(items.iter().map(|i| i.song.cover).collect::<Vec<_>>(), [Some(0), None, Some(0)]);
         assert_eq!(items[0].song.file_size, 17610);
+    }
+
+    /// The app's tests read the same file, so that both sides agree on what answers look like.
+    #[test]
+    fn answers_look_as_the_app_expects() {
+        let listed = Listed { id: 1 << 62, name: "Tapes".into(), songs: 32, files: 5 };
+        let collected = Collected {
+            id: 7,
+            name: "Tapes".into(),
+            files: vec!["/tmp/Tapes.loadin".into()],
+            size: 24_300_000,
+            fits: true,
+            songs: 32,
+            packed: vec![1, -2],
+            left_out: vec!["Halo".into()],
+            state: "ab12".into(),
+        };
+        let compared =
+            Comparison { is_new: true, differs: true, files: vec![3], store: vec![1_440_833_081], left_out: vec![0, 4], removed: 1 };
+        let outcome = Outcome { added: 2, already_there: vec![1], changed: true, left_out: vec![4], restarting: true };
+        let answers = json!({
+            "playlists": [listed],
+            "collect": collected,
+            "compare": compared,
+            "update": describe_outcome(&outcome),
+        });
+        assert_eq!(answers, serde_json::from_str::<Value>(include_str!("../tests/answers.json")).unwrap());
     }
 
     #[test]

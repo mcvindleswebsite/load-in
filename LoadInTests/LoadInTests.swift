@@ -169,6 +169,66 @@ final class LoadInTests: XCTestCase {
         XCTAssertTrue(Sharing().links.isEmpty)
     }
 
+    /// Both sides have to agree on what answers look like. The core's tests check the same file.
+    func testReadsTheCoresAnswers() throws {
+        struct Answers: Decodable {
+            var playlists: [ListedPlaylist]
+            var collect: Parcel
+            var compare: Core.Comparison
+            var update: Core.Outcome
+        }
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "answers", withExtension: "json"))
+        let answers = try JSONDecoder().decode(Answers.self, from: Data(contentsOf: file))
+        XCTAssertEqual(answers.playlists, [ListedPlaylist(id: 1 << 62, name: "Tapes", songs: 32, files: 5)])
+        XCTAssertEqual(
+            answers.collect,
+            Parcel(
+                id: 7, name: "Tapes", files: ["/tmp/Tapes.loadin"], size: 24_300_000, fits: true, songs: 32,
+                packed: [1, -2], leftOut: ["Halo"], state: "ab12"
+            )
+        )
+        XCTAssertEqual(answers.compare.files, [3])
+        XCTAssertEqual(answers.compare.store, [1_440_833_081])
+        XCTAssertEqual(answers.update.leftOut, 1)
+        XCTAssertTrue(answers.update.changed && answers.update.restarting)
+    }
+
+    /// And on what's asked. Without a pairing, the core gets as far as missing that.
+    func testAsksTheCoreTheRightWay() async throws {
+        let device = Device()
+        device.forgetPairing()
+        let adder = Adder()
+        let sharing = Sharing()
+        func ends() async throws {
+            for _ in 0..<100 where adder.phase == .running { try await Task.sleep(for: .milliseconds(50)) }
+            guard case .failed(let error) = adder.phase else { return XCTFail("\(adder.phase)") }
+            XCTAssertEqual(error.kind, "pairing", error.message)
+        }
+        var link = PlaylistLink(playlist: 5, name: "Tapes", sent: [1, -2])
+        for copies in [nil, 99] as [Int64?] {
+            link.copies = copies
+            adder.send(link, device: device) { _ in XCTFail("nothing can be ready") }
+            try await ends()
+        }
+        let playlist = try await sharing.receive(try update("Tapes", song: try audio("full.mp3"), made: 1))
+        for anyway in [false, true] {
+            adder.update(playlist, anyway: anyway, sharing: sharing, device: device)
+            try await ends()
+        }
+        sharing.forget(playlist)
+
+        var request = device.reach
+        request["do"] = "compare"
+        request["folder"] = playlist.folder
+        request["known"] = [[1_440_833_081, -5]] as [[Int64]]
+        do {
+            let _: Core.Comparison = try await Core.ask(request)
+            XCTFail("it can't have worked")
+        } catch let error as CoreError {
+            XCTAssertEqual(error.kind, "pairing", error.message)
+        }
+    }
+
     /// iOS knows whose files these are, and Messages takes them.
     func testFilesBelongToThisApp() throws {
         let type = try XCTUnwrap(UTType(filenameExtension: "loadin"))

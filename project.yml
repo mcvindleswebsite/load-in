@@ -91,6 +91,8 @@ targets:
       - path: core/tests/audio
         type: folder
         buildPhase: resources
+      - path: core/tests/answers.json
+        buildPhase: resources
     dependencies:
       - target: LoadIn
     settings:

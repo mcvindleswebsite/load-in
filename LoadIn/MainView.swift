@@ -31,7 +31,16 @@ struct MainView: View {
                 if let song = app.queue[id] { EditView(song: song) }
             case .editAll:
                 EditAllView()
+            case .playlists:
+                PlaylistsView()
+            case .incoming(let id):
+                if let playlist = app.sharing.incoming.first(where: { $0.id == id }) { IncomingView(playlist: playlist) }
             }
+        }
+        .alert("This file can’t be used", isPresented: hasBadFile) {
+            Button("OK") {}
+        } message: {
+            Text(app.badFile ?? "")
         }
         .fullScreenCover(isPresented: isAdding) {
             AddingView()
@@ -44,6 +53,14 @@ struct MainView: View {
             app.adder.phase != .idle
         } set: { shown in
             if !shown { app.adder.dismiss() }
+        }
+    }
+
+    private var hasBadFile: Binding<Bool> {
+        Binding {
+            app.badFile != nil
+        } set: { shown in
+            if !shown { app.badFile = nil }
         }
     }
 
@@ -60,7 +77,7 @@ struct MainView: View {
             }
         } else {
             List {
-                if app.justAdded != nil || !app.device.isPaired {
+                if hasNotices {
                     notices
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
@@ -82,11 +99,37 @@ struct MainView: View {
         }
     }
 
+    private var updated: Incoming? { app.sharing.incoming.first { $0.id == app.justUpdated } }
+
+    private var waiting: [Incoming] { app.sharing.incoming.filter { !$0.done } }
+
+    private var hasNotices: Bool {
+        app.justAdded != nil || updated != nil || !waiting.isEmpty || !app.device.isPaired
+    }
+
     @ViewBuilder
     private var notices: some View {
         VStack(spacing: 12) {
-            if let count = app.justAdded { AddedNotice(count: count) }
-            if !app.device.isPaired { SetupNotice() }
+            if let count = app.justAdded {
+                DoneNotice(title: "\(songs(count)) added", text: "Look under Recently Added.") { app.justAdded = nil }
+            }
+            if let updated {
+                if updated.leftOut.isEmpty {
+                    DoneNotice(title: "“\(updated.name)” is up to date", text: "It’s in Music under Playlists.") { app.justUpdated = nil }
+                } else {
+                    Notice(symbol: "exclamationmark.triangle", title: "“\(updated.name)” is updated", text: "\(songs(updated.leftOut.count)) missing") {
+                        app.sheet = .incoming(updated.id)
+                    }
+                }
+            }
+            ForEach(waiting) { playlist in
+                Notice(symbol: "music.note.list", title: "“\(playlist.name)” is here", text: "Tap to put it into Music") {
+                    app.sheet = .incoming(playlist.id)
+                }
+            }
+            if !app.device.isPaired {
+                Notice(symbol: "iphone.gen3", title: "Set up your iPhone", text: "Once, about two minutes") { app.sheet = .setup }
+            }
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
@@ -96,6 +139,9 @@ struct MainView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button("Settings", systemImage: "gearshape") { app.sheet = .settings }
+        }
+        ToolbarItem(placement: .topBarLeading) {
+            Button("Playlists", systemImage: "music.note.list") { app.sheet = .playlists }
         }
         if app.queue.songs.count > 1 {
             ToolbarItem(placement: .topBarTrailing) {
@@ -144,22 +190,24 @@ private struct EmptyQueue: View {
     }
 }
 
-/// Points to the setup while it isn't done.
-private struct SetupNotice: View {
-    @Environment(AppModel.self) private var app
+/// Something to see to.
+private struct Notice: View {
+    var symbol: String
+    var title: String
+    var text: String
+    var action: () -> Void
 
     var body: some View {
-        Button {
-            app.sheet = .setup
-        } label: {
+        Button(action: action) {
             HStack(spacing: 14) {
-                Image(systemName: "iphone.gen3")
+                Image(systemName: symbol)
                     .font(.title2)
                     .foregroundStyle(.tint)
+                    .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Set up your iPhone")
+                    Text(title)
                         .fontWeight(.semibold)
-                    Text("Once, about two minutes")
+                    Text(text)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -177,27 +225,29 @@ private struct SetupNotice: View {
 }
 
 /// After the restart: it worked.
-private struct AddedNotice: View {
-    @Environment(AppModel.self) private var app
+private struct DoneNotice: View {
     @Environment(\.openURL) private var openURL
-    var count: Int
+    var title: String
+    var text: String
+    var dismiss: () -> Void
 
     var body: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(count == 1 ? "1 song added" : "\(count) songs added")
+                Text(title)
                     .fontWeight(.semibold)
-                Text("Look under Recently Added.")
+                Text(text)
                     .font(.subheadline)
             }
             Spacer()
             Button("Open Music") {
-                app.justAdded = nil
+                dismiss()
                 if let music = URL(string: "music://") { openURL(music) }
             }
             .buttonStyle(.bordered)
             .tint(.black)
-            Button("Dismiss", systemImage: "xmark") { app.justAdded = nil }
+            .fixedSize()
+            Button("Dismiss", systemImage: "xmark", action: dismiss)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)
         }

@@ -47,6 +47,16 @@ final class Device {
     /// Ports the pairing service says it's on. Usually it's where it always is, so this is a hint.
     var ports: [Int] { finder.ports }
 
+    /// What the core needs to get to this iPhone.
+    var reach: [String: Any] {
+        [
+            "pairing": Files.pairing.filePath,
+            "ports": ports,
+            "work": Files.work.filePath,
+            "backups": Files.backups.filePath,
+        ]
+    }
+
     func forgetPairing() {
         try? FileManager.default.removeItem(at: Files.pairing)
         refresh()

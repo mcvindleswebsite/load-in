@@ -11,12 +11,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha1::{Digest as _, Sha1};
 
 use crate::add::{Item, Job, Outcome, Places, Report, Step, Wire};
 use crate::library::Song;
 use crate::link::{self, Way};
 use crate::pair::wait::{self, Event};
+use crate::parcel::{self, Received};
+use crate::share::{self, Collect};
 use crate::tags;
 use crate::trouble::{self, Result, Trouble, note};
 
@@ -45,6 +46,43 @@ enum Request {
     Restart {
         #[serde(flatten)]
         phone: PhoneAt,
+    },
+    /// The playlists on this phone.
+    Playlists {
+        #[serde(flatten)]
+        phone: PhoneAt,
+    },
+    /// Packs a playlist for another phone (see `share::Collect`).
+    Collect {
+        #[serde(flatten)]
+        phone: PhoneAt,
+        playlist: i64,
+        id: Option<i64>,
+        sent: Vec<i64>,
+        out: PathBuf,
+        limit: u64,
+        most: usize,
+    },
+    /// Takes in a file from another phone. Each playlist gets a folder in `root`.
+    Receive { path: PathBuf, root: PathBuf },
+    /// The playlists that came from other phones.
+    Received { root: PathBuf },
+    /// What one of them would change. `known` are songs Music itself added for it: Apple Music's
+    /// number, and the song's in the library.
+    Compare {
+        #[serde(flatten)]
+        phone: PhoneAt,
+        folder: PathBuf,
+        #[serde(default)]
+        known: Vec<(i64, i64)>,
+    },
+    /// Puts one of them into the library.
+    Update {
+        #[serde(flatten)]
+        phone: PhoneAt,
+        folder: PathBuf,
+        #[serde(default)]
+        known: Vec<(i64, i64)>,
     },
     /// Where to write the log from now on.
     Log { path: PathBuf },
@@ -183,8 +221,32 @@ fn run(request: Request, reporter: Reporter) -> Result<Value> {
             Ok(Value::Null)
         }
         Request::Add { phone, songs } => {
-            let items = number_covers(songs)?;
+            let items = items(songs)?;
             let outcome = runtime().block_on(job(phone, report)?.add(&items, true))?;
+            Ok(describe_outcome(&outcome))
+        }
+        Request::Playlists { phone } => Ok(json!(runtime().block_on(job(phone, report)?.playlists())?)),
+        Request::Collect { phone, playlist, id, sent, out, limit, most } => {
+            let what = Collect { playlist, id, sent: sent.into_iter().collect(), out, limit, most };
+            Ok(json!(runtime().block_on(job(phone, report)?.collect(&what))?))
+        }
+        Request::Receive { path, root } => describe_received(&parcel::receive(&path, &root)?),
+        Request::Received { root } => {
+            let mut all = vec![];
+            for folder in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+                // One that can't be read is as good as none.
+                all.extend(describe_received(&folder.path()));
+            }
+            all.sort_by_key(|one| std::cmp::Reverse(one["made"].as_u64()));
+            Ok(all.into())
+        }
+        Request::Compare { phone, folder, known } => {
+            let known = known.into_iter().collect();
+            Ok(json!(runtime().block_on(job(phone, report)?.compare(&folder, &known))?))
+        }
+        Request::Update { phone, folder, known } => {
+            let known = known.into_iter().collect();
+            let outcome = runtime().block_on(job(phone, report)?.update(&folder, &known, true))?;
             Ok(describe_outcome(&outcome))
         }
         Request::Restore { phone, backup } => {
@@ -222,23 +284,37 @@ fn inspect(path: &std::path::Path, name: &str, cover: &std::path::Path) -> Resul
     }))
 }
 
-/// Songs with the same picture share it, so it's copied once.
-fn number_covers(songs: Vec<ToAdd>) -> Result<Vec<Item>> {
-    let mut known: HashMap<Vec<u8>, usize> = HashMap::new();
-    songs
+fn items(songs: Vec<ToAdd>) -> Result<Vec<Item>> {
+    let mut items: Vec<Item> = songs
         .into_iter()
-        .map(|ToAdd { mut song, audio, cover }| {
-            song.cover = match &cover {
-                Some(file) => {
-                    let next = known.len();
-                    Some(*known.entry(Sha1::digest(std::fs::read(file)?).to_vec()).or_insert(next))
-                }
-                None => None,
-            };
-            song.file_size = std::fs::metadata(&audio)?.len() as i64;
-            Ok(Item { song, audio, cover })
-        })
-        .collect()
+        .map(|ToAdd { song, audio, cover }| Item { sync_id: 0, song, audio, cover })
+        .collect();
+    share::number_covers(&mut items)?;
+    Ok(items)
+}
+
+/// A playlist that came from another phone.
+fn describe_received(folder: &std::path::Path) -> Result<Value> {
+    let received = Received::load(folder)?;
+    let mut left_out = vec![];
+    for entry in received.left_out.iter().filter_map(|place| received.playlist.entries.get(*place)) {
+        let song = json!({ "title": entry.song.title, "artist": entry.song.artist, "store": entry.store_id });
+        if !left_out.contains(&song) {
+            left_out.push(song);
+        }
+    }
+    Ok(json!({
+        "folder": folder,
+        "id": received.playlist.id,
+        "name": received.playlist.name,
+        "songs": received.playlist.entries.len(),
+        // Of those, the ones that came along and aren't in Music yet.
+        "files": received.items(folder).len(),
+        "made": received.made,
+        "parts": received.parts,
+        "done": received.done,
+        "left_out": left_out,
+    }))
 }
 
 fn describe(step: &Step) -> Value {
@@ -256,7 +332,13 @@ fn describe(step: &Step) -> Value {
 }
 
 fn describe_outcome(outcome: &Outcome) -> Value {
-    json!({ "added": outcome.added, "already_there": outcome.already_there, "restarting": outcome.restarting })
+    json!({
+        "added": outcome.added,
+        "already_there": outcome.already_there,
+        "changed": outcome.changed,
+        "left_out": outcome.left_out.len(),
+        "restarting": outcome.restarting,
+    })
 }
 
 #[cfg(test)]
@@ -286,7 +368,7 @@ mod tests {
 
         // What comes out goes back in. Two songs with one picture share it.
         let add = |cover: Option<&PathBuf>| ToAdd { song: serde_json::from_value(ok["song"].clone()).unwrap(), audio: audio.into(), cover: cover.cloned() };
-        let items = number_covers(vec![add(Some(&cover)), add(None), add(Some(&cover))]).unwrap();
+        let items = super::items(vec![add(Some(&cover)), add(None), add(Some(&cover))]).unwrap();
         assert_eq!(items.iter().map(|i| i.song.cover).collect::<Vec<_>>(), [Some(0), None, Some(0)]);
         assert_eq!(items[0].song.file_size, 17610);
     }

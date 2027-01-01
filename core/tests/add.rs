@@ -57,7 +57,7 @@ impl Scene {
                 let cover = (i < 2).then(|| self.dir.path().join("cover.jpg"));
                 song.cover = cover.is_some().then_some(7);
                 song.file_size = 700_000;
-                Item { song, audio: self.dir.path().join(format!("{i}.mp3")), cover }
+                Item { sync_id: 0, song, audio: self.dir.path().join(format!("{i}.mp3")), cover }
             })
             .collect()
     }
@@ -162,7 +162,7 @@ fn text(db: &Connection, sql: &str) -> String {
 async fn adds_songs_and_restarts() {
     let scene = Scene::new();
     let outcome = scene.add().await.unwrap();
-    assert_eq!(outcome, Outcome { added: 3, already_there: vec![], restarting: true });
+    assert_eq!(outcome, Outcome { added: 3, changed: true, restarting: true, ..Outcome::default() });
     assert_eq!(scene.phone.script.lock().unwrap().restarts, 1);
     scene.assert_added();
 
@@ -219,7 +219,11 @@ async fn survives_the_connection_dropping_anywhere() {
                 let outcome = scene.add().await;
                 let place = format!("request {drop_at}, done: {drop_after_doing}, strict: {strict}");
                 assert!(outcome.is_ok(), "{place}: {outcome:?}");
-                assert_eq!(scene.phone.script.lock().unwrap().connections, 2, "{place}");
+                // Two songs can end up in the same folder, and then it takes a request less.
+                let script = scene.phone.script.lock().unwrap();
+                let dropped = script.requests.len() > drop_at;
+                assert_eq!(script.connections, 1 + usize::from(dropped), "{place}");
+                drop(script);
                 scene.assert_added();
             }
         }
@@ -367,7 +371,7 @@ async fn says_when_everything_is_already_there() {
     let scene = Scene::new();
     scene.add().await.unwrap();
     let outcome = scene.add().await.unwrap();
-    assert_eq!(outcome, Outcome { added: 0, already_there: vec![0, 1, 2], restarting: false });
+    assert_eq!(outcome, Outcome { already_there: vec![0, 1, 2], ..Outcome::default() });
     assert_eq!(scene.phone.script.lock().unwrap().restarts, 1);
     scene.assert_added();
 }

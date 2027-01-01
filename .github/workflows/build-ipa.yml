@@ -57,6 +57,7 @@ jobs:
       # One rolling release, so this link always gets the newest build:
       # https://github.com/mcvindleswebsite/load-in/releases/latest/download/LoadIn.ipa
       - name: Publish to the "latest" release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

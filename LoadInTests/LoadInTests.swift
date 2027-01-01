@@ -1,5 +1,8 @@
 import AVFoundation
+import CryptoKit
+import MessageUI
 import UIKit
+import UniformTypeIdentifiers
 import XCTest
 @testable import LoadIn
 
@@ -74,6 +77,110 @@ final class LoadInTests: XCTestCase {
 
         queue.remove(Set(queue.songs.map(\.id)))
         XCTAssertFalse(FileManager.default.fileExists(atPath: first.folder.filePath))
+    }
+
+    /// Put together by hand here, as another iPhone's Load In does (see core/src/parcel.rs).
+    private func update(_ name: String, song: URL, made: Int) throws -> URL {
+        let mark = Data("LoadIn1\n".utf8)
+        let audio = try Data(contentsOf: song)
+        let sha1 = Insecure.SHA1.hash(data: audio).map { String(format: "%02x", $0) }.joined()
+        let list = try JSONSerialization.data(withJSONObject: [
+            "playlist": [
+                "id": 7,
+                "name": name,
+                "entries": [
+                    ["sync_id": 123, "song": ["title": "Late Night", "artist": "Vindle", "extension": "mp3"]],
+                    ["store_id": 1_440_833_081, "song": ["title": "Parking Lot", "artist": "Vindle"]],
+                ],
+            ] as [String: Any],
+            "made": made,
+            "part": 1,
+            "parts": 1,
+            "files": [["name": "songs/123.mp3", "at": 8, "size": audio.count, "sha1": sha1] as [String: Any]],
+        ] as [String: Any])
+        let length = withUnsafeBytes(of: UInt64(list.count).littleEndian) { Data($0) }
+        let file = folder.appending(path: "\(name).loadin")
+        try (mark + audio + list + length + mark).write(to: file)
+        return file
+    }
+
+    /// A playlist from another iPhone comes in, with its song, and its next version takes its place.
+    func testReceivesAPlaylist() async throws {
+        try? FileManager.default.removeItem(at: Files.received)
+        let sharing = Sharing()
+        let song = try audio("full.mp3")
+        let first = try await sharing.receive(try update("Tapes", song: song, made: 1000))
+        XCTAssertEqual(first.name, "Tapes")
+        XCTAssertEqual([first.songs, first.files], [2, 1])
+        XCTAssertFalse(first.done)
+        XCTAssertEqual(sharing.incoming, [first])
+        let there = URL(fileURLWithPath: first.folder).appending(path: "songs/123.mp3")
+        XCTAssertEqual(try Data(contentsOf: there), try Data(contentsOf: song))
+
+        let second = try await sharing.receive(try update("Tapes II", song: song, made: 2000))
+        XCTAssertEqual(second.id, first.id)
+        XCTAssertEqual(sharing.incoming, [second])
+        XCTAssertEqual(second.name, "Tapes II")
+
+        // Something else that ends in .loadin
+        let other = folder.appending(path: "other.loadin")
+        try Data("hello".utf8).write(to: other)
+        do {
+            _ = try await sharing.receive(other)
+            XCTFail("that wasn't a playlist")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("isn't a playlist"), error.localizedDescription)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.filePath), "only iOS's own copies are cleaned up")
+
+        sharing.forget(second)
+        XCTAssertTrue(sharing.incoming.isEmpty)
+        await sharing.refresh()
+        XCTAssertTrue(sharing.incoming.isEmpty)
+    }
+
+    /// Who gets which playlist, and what they have already, is there the next time the app opens.
+    func testRemembersWhatWasSent() throws {
+        let sharing = Sharing()
+        sharing.links.forEach { sharing.stop($0.id) }
+        sharing.share(ListedPlaylist(id: 5, name: "Tapes", songs: 3, files: 2))
+        sharing.share(ListedPlaylist(id: 5, name: "Tapes", songs: 3, files: 2))
+        XCTAssertEqual(sharing.links.count, 1)
+        let id = sharing.links[0].id
+        sharing.setPerson("Mom", number: "555 0100", for: id)
+        var parcel = Parcel(id: 99, name: "Tapes", files: [], size: 1, fits: true, songs: 3, packed: [1, 2], leftOut: [], state: "a")
+        XCTAssertTrue(parcel.isNews(to: sharing.links[0]))
+        sharing.markSent(parcel, for: id)
+
+        let link = try XCTUnwrap(Sharing()[id])
+        XCTAssertEqual(link.person, "Mom")
+        XCTAssertEqual(link.copies, 99)
+        XCTAssertEqual(link.sent, [1, 2])
+        XCTAssertNotNil(link.lastSent)
+        parcel.packed = []
+        XCTAssertFalse(parcel.isNews(to: link))
+        parcel.state = "b"
+        XCTAssertTrue(parcel.isNews(to: link))
+
+        sharing.startOver(id)
+        XCTAssertEqual(Sharing()[id]?.sent, [])
+        XCTAssertEqual(Sharing()[id]?.copies, 99)
+        sharing.stop(id)
+        XCTAssertTrue(Sharing().links.isEmpty)
+    }
+
+    /// iOS knows whose files these are, and Messages takes them.
+    func testFilesBelongToThisApp() throws {
+        let type = try XCTUnwrap(UTType(filenameExtension: "loadin"))
+        XCTAssertEqual(type.identifier, "com.mcvindle.loadin.playlist")
+        XCTAssertEqual(type.localizedDescription, "Load In playlist")
+        print("CONVERTED messages: text \(MFMessageComposeViewController.canSendText()), files \(MFMessageComposeViewController.canSendAttachments())")
+        XCTAssertTrue(MFMessageComposeViewController.isSupportedAttachmentUTI(type.identifier))
+        if MFMessageComposeViewController.canSendText() {
+            let file = try update("Tapes", song: try audio("full.mp3"), made: 1)
+            let taken = MFMessageComposeViewController().addAttachmentURL(file, withAlternateFilename: nil)
+            print("CONVERTED attached: \(taken)")
+        }
     }
 
     func testCoversAreSquare() throws {

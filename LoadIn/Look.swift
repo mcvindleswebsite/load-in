@@ -40,6 +40,8 @@ enum Look {
 struct CoverView: View {
     var song: QueuedSong?
     var size: CGFloat
+    /// What's there instead.
+    var symbol = "music.note"
     @State private var picture: UIImage?
 
     var body: some View {
@@ -50,7 +52,7 @@ struct CoverView: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                Image(systemName: "music.note")
+                Image(systemName: symbol)
                     .font(.system(size: size * 0.36, weight: .semibold))
                     .foregroundStyle(.secondary)
             }

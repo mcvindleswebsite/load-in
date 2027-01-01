@@ -6,11 +6,14 @@
 //! the iCloud library, so nothing made up is ever sent to Apple Music.
 //!
 //! Two rules keep the rest of the library safe. Rows that are already there are never changed, only
-//! new ones added, and before the result is used [`Merge::check`] proves it by comparing every table
-//! with the original. Anything unexpected, such as a layout from a future iOS, is an error, and the
-//! phone is left alone.
+//! new ones added, and before the result is used [`check`] proves it by comparing every table with
+//! the original. Anything unexpected, such as a layout from a future iOS, is an error, and the phone
+//! is left alone.
+//!
+//! The one thing that does change is a playlist this app keeps up to date (see [`Playlist`]), and
+//! only that one.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -164,10 +167,39 @@ impl Cover {
 pub struct Plan {
     /// The songs to add, each with its place.
     pub songs: Vec<(Song, Placement)>,
+    /// What each of them is synced under, or 0 if that doesn't matter.
+    pub sync_ids: Vec<i64>,
     /// By `Song::cover`.
     pub covers: BTreeMap<usize, Cover>,
     /// Positions (in the list given) of songs that are already in the library.
     pub already_there: Vec<usize>,
+    /// The playlist to bring up to date once the songs are in.
+    pub playlist: Option<Playlist>,
+    /// Songs Music itself added for it: Apple Music's number, and the song's in this library.
+    pub known: HashMap<i64, i64>,
+}
+
+/// A playlist as it is on one phone, for another to have the same.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Playlist {
+    /// Its number on the phones that have a copy. Always the same, so that an update finds it.
+    pub id: i64,
+    pub name: String,
+    pub entries: Vec<Entry>,
+}
+
+/// A song in a [`Playlist`], in terms that mean the same on any phone.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Entry {
+    /// What a song with a file is synced under, on every phone it goes to. Otherwise 0.
+    pub sync_id: i64,
+    /// Apple Music's number for a song that's from there. Otherwise 0.
+    pub store_id: i64,
+    /// The SHA-1 of its cover, if the song comes as a file.
+    pub cover: String,
+    pub song: Song,
 }
 
 /// Opens a copied library with its log folded in, so that it's a single file afterwards.
@@ -218,9 +250,17 @@ impl Layout {
         ("best_artwork_token", "entity_pid entity_type artwork_type available_artwork_token"),
     ];
 
+    /// Only for playlists.
+    const PLAYLISTS: [(&'static str, &'static str); 4] = [
+        ("container", "container_pid name name_order date_created date_modified contained_media_type is_owner is_editable is_hidden distinguished_kind smart_is_folder"),
+        ("container_item", "container_item_pid container_pid item_pid position uuid"),
+        ("container_item_media_type", "container_pid media_type count"),
+        ("container_seed", "container_pid"),
+    ];
+
     fn read(db: &Connection) -> Result<Self> {
         let mut tables = HashMap::new();
-        for (table, needed) in Self::NEEDED {
+        for (table, needed) in Self::NEEDED.into_iter().chain(Self::PLAYLISTS) {
             let columns: HashSet<String> = db
                 .prepare(&format!("PRAGMA table_info({table})"))?
                 .query_map([], |row| row.get(1))?
@@ -253,20 +293,36 @@ impl Layout {
 /// Reads the library once, before anything is copied: is it one we know, which songs are already
 /// in it, and where will the new ones go.
 pub fn plan(database: &Path, songs: &[Song]) -> Result<Plan> {
+    let songs: Vec<(i64, &Song)> = songs.iter().map(|song| (0, song)).collect();
+    plan_with(database, &songs, None)
+}
+
+/// The same for a playlist, and the songs in it that came as files, each with what it's synced
+/// under.
+pub fn plan_playlist(database: &Path, playlist: &Playlist, songs: &[(i64, &Song)]) -> Result<Plan> {
+    plan_with(database, songs, Some(playlist.clone()))
+}
+
+fn plan_with(database: &Path, songs: &[(i64, &Song)], playlist: Option<Playlist>) -> Result<Plan> {
     let db = open_copy(database)?;
     Layout::read(&db)?;
 
-    let here = local_songs(&db)?;
+    let here = Here::read(&db)?;
     let mut taken: HashSet<String> = db
         .prepare("SELECT upper(location) FROM item_extra WHERE location != ''")?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
 
-    let mut plan = Plan { songs: vec![], covers: BTreeMap::new(), already_there: vec![] };
+    let mut plan = Plan { songs: vec![], sync_ids: vec![], covers: BTreeMap::new(), already_there: vec![], playlist, known: HashMap::new() };
     let mut seen = HashSet::new();
-    for (i, song) in songs.iter().enumerate() {
-        let key = song_key(&song.title, &song.artist, &song.album);
-        if here.contains(&key) || !seen.insert(key) {
+    for (i, (sync_id, song)) in songs.iter().enumerate() {
+        let is_there = if plan.playlist.is_some() {
+            here.file(*sync_id, song).is_some() || !seen.insert((*sync_id, Default::default()))
+        } else {
+            let key = song_key(&song.title, &song.artist, &song.album);
+            here.names.contains_key(&key) || !seen.insert((0, key))
+        };
+        if is_there {
             plan.already_there.push(i);
             continue;
         }
@@ -275,7 +331,8 @@ pub fn plan(database: &Path, songs: &[Song]) -> Result<Plan> {
         {
             plan.covers.insert(cover, new_cover(&db)?);
         }
-        plan.songs.push((song.clone(), place(&mut taken, &song.extension)));
+        plan.songs.push(((*song).clone(), place(&mut taken, &song.extension)));
+        plan.sync_ids.push(*sync_id);
     }
     Ok(plan)
 }
@@ -284,26 +341,90 @@ fn song_key(title: &str, artist: &str, album: &str) -> [String; 3] {
     [title, artist, album].map(collate::fold)
 }
 
-/// The songs with a file of their own in the music folders. Songs from Apple Music don't count:
-/// having the streaming version is no reason not to add your own.
-fn local_songs(db: &Connection) -> Result<HashSet<[String; 3]>> {
-    Ok(db
-        .prepare(&format!(
-            "SELECT e.title, IFNULL(a.item_artist, ''), IFNULL(l.album, '')
-             FROM item i JOIN item_extra e USING (item_pid)
+/// The songs in a library, by what they can be found by.
+struct Here {
+    /// Songs with a file of their own in the music folders, by name: `(size of the file, song)`.
+    /// Songs from Apple Music don't count: having the streaming version is no reason not to add your
+    /// own.
+    names: HashMap<[String; 3], Vec<(i64, i64)>>,
+    /// Those by what they're synced under.
+    synced: HashMap<i64, i64>,
+    /// Songs from Apple Music, by its number for them.
+    store: HashMap<i64, i64>,
+    /// Every song there is.
+    all: HashSet<i64>,
+}
+
+impl Here {
+    fn read(db: &Connection) -> Result<Self> {
+        let mut here = Self { names: HashMap::new(), synced: HashMap::new(), store: HashMap::new(), all: HashSet::new() };
+        let mut statement = db.prepare(&format!(
+            "SELECT i.item_pid, e.title, IFNULL(a.item_artist, ''), IFNULL(l.album, ''), e.file_size, s.sync_id
+             FROM item i JOIN item_extra e USING (item_pid) JOIN item_store s USING (item_pid)
              JOIN base_location b USING (base_location_id)
              LEFT JOIN item_artist a USING (item_artist_pid)
              LEFT JOIN album l USING (album_pid)
              WHERE e.location != '' AND b.path LIKE '{MUSIC_FOLDER}/F%'"
-        ))?
-        .query_map([], |row| {
-            Ok(song_key(
-                &row.get::<_, String>(0)?,
-                &row.get::<_, String>(1)?,
-                &row.get::<_, String>(2)?,
-            ))
-        })?
-        .collect::<Result<_, _>>()?)
+        ))?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let item = row.get(0)?;
+            let key = song_key(&row.get::<_, String>(1)?, &row.get::<_, String>(2)?, &row.get::<_, String>(3)?);
+            here.names.entry(key).or_default().push((row.get(4)?, item));
+            match row.get(5)? {
+                0 => {}
+                sync_id => _ = here.synced.insert(sync_id, item),
+            }
+        }
+        // The one in the library last, so that it wins over one that's only in some playlist.
+        let mut statement = db.prepare(
+            "SELECT item_pid, store_item_id, subscription_store_item_id FROM item JOIN item_store USING (item_pid)
+             WHERE media_type & 8 ORDER BY in_my_library, item_pid DESC",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let item: i64 = row.get(0)?;
+            here.all.insert(item);
+            for number in [row.get::<_, i64>(1)?, row.get::<_, i64>(2)?] {
+                if number > 0 {
+                    here.store.insert(number, item);
+                }
+            }
+        }
+        Ok(here)
+    }
+
+    /// The very same file, whether it was synced here or added by hand. One with the same name and
+    /// another size is another version of the song.
+    fn file(&self, sync_id: i64, song: &Song) -> Option<i64> {
+        if sync_id == 0 {
+            return None;
+        }
+        self.synced.get(&sync_id).copied().or_else(|| {
+            let same_name = self.names.get(&song_key(&song.title, &song.artist, &song.album))?;
+            same_name.iter().find(|(size, _)| *size == song.file_size && *size > 0).map(|(_, item)| *item)
+        })
+    }
+
+    /// `known` is what Music said it added for an Apple Music number: what it adds sometimes goes by
+    /// another one.
+    fn find(&self, entry: &Entry, known: &HashMap<i64, i64>) -> Option<i64> {
+        self.file(entry.sync_id, &entry.song)
+            .or_else(|| self.store.get(&entry.store_id).copied())
+            .or_else(|| known.get(&entry.store_id).copied().filter(|item| self.all.contains(item)))
+    }
+
+    /// A playlist's songs, and the places in it of those that aren't here.
+    fn members(&self, playlist: &Playlist, known: &HashMap<i64, i64>) -> (Vec<i64>, Vec<usize>) {
+        let (mut members, mut left_out) = (vec![], vec![]);
+        for (i, entry) in playlist.entries.iter().enumerate() {
+            match self.find(entry, known) {
+                Some(item) => members.push(item),
+                None => left_out.push(i),
+            }
+        }
+        (members, left_out)
+    }
 }
 
 /// Named like Apple's own sync does: one of fifty folders and four letters.
@@ -333,6 +454,189 @@ fn new_cover(db: &Connection) -> Result<Cover> {
             return Ok(Cover { token });
         }
     }
+}
+
+/// A playlist to choose from.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Listed {
+    pub id: i64,
+    pub name: String,
+    pub songs: i64,
+    /// How many of them have a file that can go to another phone.
+    pub files: i64,
+}
+
+/// The playlists with songs in them, the latest changed first.
+pub fn playlists(database: &Path) -> Result<Vec<Listed>> {
+    let db = open_copy(database)?;
+    Layout::read(&db)?;
+    Ok(db
+        .prepare(&format!(
+            "SELECT c.container_pid, c.name, COUNT(*), SUM(IFNULL({HAS_FILE}, 0))
+             FROM container c
+             JOIN container_item m ON m.container_pid = c.container_pid
+             JOIN item i ON i.item_pid = m.item_pid
+             JOIN item_extra e ON e.item_pid = m.item_pid
+             JOIN item_store s ON s.item_pid = m.item_pid
+             LEFT JOIN base_location b ON b.base_location_id = i.base_location_id
+             WHERE c.is_hidden = 0 AND c.distinguished_kind = 0 AND c.smart_is_folder = 0 AND c.name != '' AND i.media_type & {SONGS}
+             GROUP BY c.container_pid ORDER BY c.date_modified DESC, c.name"
+        ))?
+        .query_map([], |row| Ok(Listed { id: row.get(0)?, name: row.get(1)?, songs: row.get(2)?, files: row.get(3)? }))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// Whether a song has a file that plays on any phone. Apple Music's downloads only play on the
+/// phone they're on.
+const HAS_FILE: &str = "(e.location != '' AND b.path LIKE 'iTunes_Control/Music/F%' AND s.is_protected = 0)";
+
+/// Where a playlist's song is on this phone.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Source {
+    pub file: Option<String>,
+    pub cover: Option<String>,
+}
+
+/// A playlist as it is here, and for each of its entries where the song is. `None` if there's no
+/// such playlist.
+pub fn read_playlist(database: &Path, id: i64) -> Result<Option<(Playlist, Vec<Source>)>> {
+    let db = open_copy(database)?;
+    Layout::read(&db)?;
+    let name: Option<String> = db
+        .query_row("SELECT name FROM container WHERE container_pid = ?1", [id], |row| row.get(0))
+        .optional()?;
+    let Some(name) = name else { return Ok(None) };
+    let mut playlist = Playlist { id: lasting_number(&db, "playlist", id), name, entries: vec![] };
+    let mut sources = vec![];
+    let mut statement = db.prepare(&format!(
+        "SELECT i.item_pid, e.title, IFNULL(a.item_artist, ''), IFNULL(l.album, ''), IFNULL(aa.album_artist, ''),
+                IFNULL(g.genre, ''), IFNULL(c.composer, ''), e.year, i.track_number, e.track_count, i.disc_number,
+                e.disc_count, i.is_compilation, e.content_rating = 1, IFNULL(e.copyright, ''), IFNULL(y.lyrics, ''),
+                e.total_time_ms, IFNULL(p.duration, 0), IFNULL(p.sample_rate, 0), IFNULL(p.bit_rate, 0),
+                IFNULL(p.audio_format, 0), e.location_kind_id, e.file_size, e.location, b.path, IFNULL({HAS_FILE}, 0),
+                s.sync_id, s.subscription_store_item_id, s.store_item_id,
+                (SELECT relative_path FROM best_artwork_token t JOIN artwork w ON w.artwork_token = t.available_artwork_token
+                 WHERE t.entity_pid = i.item_pid AND t.entity_type = {ENTITY_ITEM} AND t.artwork_type = {ARTWORK_ITEM}
+                   AND w.relative_path != '' LIMIT 1)
+         FROM container_item m
+         JOIN item i ON i.item_pid = m.item_pid
+         JOIN item_extra e ON e.item_pid = m.item_pid
+         JOIN item_store s ON s.item_pid = m.item_pid
+         LEFT JOIN item_playback p ON p.item_pid = m.item_pid
+         LEFT JOIN lyrics y ON y.item_pid = m.item_pid
+         LEFT JOIN item_artist a ON a.item_artist_pid = i.item_artist_pid
+         LEFT JOIN album l ON l.album_pid = i.album_pid
+         LEFT JOIN album_artist aa ON aa.album_artist_pid = i.album_artist_pid
+         LEFT JOIN genre g ON g.genre_id = i.genre_id
+         LEFT JOIN composer c ON c.composer_pid = i.composer_pid
+         LEFT JOIN base_location b ON b.base_location_id = i.base_location_id
+         WHERE m.container_pid = ?1 AND i.media_type & {SONGS} ORDER BY m.position, m.container_item_pid"
+    ))?;
+    let mut rows = statement.query([id])?;
+    while let Some(row) = rows.next()? {
+        let item: i64 = row.get(0)?;
+        let artist: String = row.get(2)?;
+        let album_artist: String = row.get(4)?;
+        let location: String = row.get(23)?;
+        let has_file: bool = row.get(25)?;
+        let extension = location.rsplit_once('.').map_or("", |(_, extension)| extension);
+        let song = Song {
+            title: row.get(1)?,
+            album: row.get(3)?,
+            album_artist: if album_artist == artist { String::new() } else { album_artist },
+            artist,
+            genre: row.get(5)?,
+            composer: row.get(6)?,
+            year: row.get(7)?,
+            track: row.get(8)?,
+            track_count: row.get(9)?,
+            disc: row.get(10)?,
+            disc_count: row.get(11)?,
+            compilation: row.get(12)?,
+            explicit: row.get(13)?,
+            copyright: row.get(14)?,
+            lyrics: row.get(15)?,
+            duration_ms: row.get::<_, f64>(16)? as i64,
+            samples: row.get(17)?,
+            sample_rate: row.get::<_, f64>(18)? as i64,
+            bit_rate: row.get(19)?,
+            audio_format: row.get(20)?,
+            kind_id: row.get(21)?,
+            file_size: row.get(22)?,
+            extension: extension.to_lowercase(),
+            cover: None,
+        };
+        let (sync_id, catalogue, bought): (i64, i64, i64) = (row.get(26)?, row.get(27)?, row.get(28)?);
+        playlist.entries.push(Entry {
+            sync_id: match (has_file, sync_id) {
+                (false, _) => 0,
+                (true, 0) => lasting_number(&db, "song", item),
+                (true, sync_id) => sync_id,
+            },
+            // A file says it all. Without one, it has to be on Apple Music.
+            store_id: if has_file { 0 } else if catalogue > 0 { catalogue } else { bought.max(0) },
+            cover: String::new(),
+            song,
+        });
+        sources.push(Source {
+            file: if has_file { Some(format!("{}/{location}", row.get::<_, String>(24)?)) } else { None },
+            cover: if has_file { row.get::<_, Option<String>>(29)?.map(|path| format!("{ARTWORK_FOLDER}/{path}")) } else { None },
+        });
+    }
+    Ok(Some((playlist, sources)))
+}
+
+/// A number for something in this library that no other library has: part of a hash.
+fn lasting_number(db: &Connection, kind: &str, id: i64) -> i64 {
+    let library: String = db
+        .query_row("SELECT value FROM _MLDatabaseProperties WHERE key = '_UUID'", [], |row| row.get(0))
+        .unwrap_or_default();
+    let hash = Sha1::digest(format!("Load In\n{library}\n{kind}\n{id}"));
+    let mut bytes = [0; 8];
+    bytes.copy_from_slice(&hash[..8]);
+    (i64::from_be_bytes(bytes) & i64::MAX) | 1 << 32
+}
+
+/// What a playlist would change here.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+pub struct Comparison {
+    /// Whether it isn't here at all yet.
+    pub is_new: bool,
+    /// Whether the copy here would become a different one.
+    pub differs: bool,
+    /// Songs that come as files and aren't here, by what they're synced under.
+    pub files: Vec<i64>,
+    /// Songs that aren't in this library, by Apple Music's number.
+    pub store: Vec<i64>,
+    /// The places in the playlist of both.
+    pub left_out: Vec<usize>,
+    /// How many songs would leave the copy here.
+    pub removed: usize,
+}
+
+pub fn compare(database: &Path, playlist: &Playlist, known: &HashMap<i64, i64>) -> Result<Comparison> {
+    let db = open_copy(database)?;
+    Layout::read(&db)?;
+    let (members, left_out) = Here::read(&db)?.members(playlist, known);
+    let mut found = Comparison { is_new: !is_ours(&db, playlist.id)?, ..Comparison::default() };
+    for entry in left_out.iter().map(|place| &playlist.entries[*place]) {
+        if entry.sync_id != 0 { found.files.push(entry.sync_id) } else { found.store.push(entry.store_id) }
+    }
+    found.left_out = left_out;
+    for missing in [&mut found.files, &mut found.store] {
+        missing.sort();
+        missing.dedup();
+    }
+    let now: Vec<i64> = db
+        .prepare("SELECT item_pid FROM container_item WHERE container_pid = ?1 ORDER BY position, container_item_pid")?
+        .query_map([playlist.id], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    let name: Option<String> = db
+        .query_row("SELECT name FROM container WHERE container_pid = ?1", [playlist.id], |row| row.get(0))
+        .optional()?;
+    found.removed = now.iter().filter(|item| !members.contains(item)).count();
+    found.differs = now != members || name.as_ref() != Some(&playlist.name);
+    Ok(found)
 }
 
 /// Which of these files on the phone the library uses.
@@ -392,6 +696,8 @@ pub struct Merge {
     pub database: PathBuf,
     /// Things worth logging.
     pub notes: Vec<String>,
+    /// Places in the playlist whose songs aren't in the library.
+    pub left_out: Vec<usize>,
 }
 
 /// Adds the planned songs to `original` (a copy of the library, with its `-wal` beside it if it had
@@ -405,11 +711,16 @@ pub fn merge(original: &Path, plan: &Plan, folder: &Path) -> Result<Merge> {
     let mut db = Connection::open(&database)?;
     let tx = db.transaction()?;
     let mut writer = Writer::new(&tx)?;
-    writer.file_names(plan.songs.iter().flat_map(|(song, _)| song.names()))?;
-    for (song, placement) in &plan.songs {
+    let title = plan.playlist.iter().map(|playlist| playlist.name.as_str());
+    writer.file_names(plan.songs.iter().flat_map(|(song, _)| song.names()).chain(title))?;
+    for ((song, placement), sync_id) in plan.songs.iter().zip(&plan.sync_ids) {
         let cover = song.cover.map(|cover| &plan.covers[&cover]);
-        writer.add(song, placement, cover)?;
+        writer.add(song, *sync_id, placement, cover)?;
     }
+    let (members, left_out) = match &plan.playlist {
+        Some(playlist) => writer.playlist(playlist, &plan.known)?,
+        None => (vec![], vec![]),
+    };
     let (respread, mut notes) = (writer.respread, writer.notes);
     tx.commit()?;
     db.close().map_err(|(_, e)| e)?;
@@ -420,12 +731,15 @@ pub fn merge(original: &Path, plan: &Plan, folder: &Path) -> Result<Merge> {
         notes.push(format!("library layout {version} is newer than any this was tested with"));
     }
     check(original, &database, plan, respread)?;
+    if let Some(playlist) = &plan.playlist {
+        check_playlist(&database, playlist, &members)?;
+    }
     let astray = out_of_order(original, &database)?;
     if astray > 0 {
         notes.push(format!("sort order: {astray} new names sit next to one they should be further from"));
     }
     close_like_ios(&database)?;
-    Ok(Merge { database, notes })
+    Ok(Merge { database, notes, left_out })
 }
 
 /// New names whose key doesn't fit between its neighbours'. Not worth stopping for: at worst a song
@@ -587,7 +901,7 @@ impl<'a> Writer<'a> {
         })
     }
 
-    fn add(&mut self, song: &Song, placement: &Placement, cover: Option<&Cover>) -> Result<()> {
+    fn add(&mut self, song: &Song, sync_id: i64, placement: &Placement, cover: Option<&Cover>) -> Result<()> {
         let sort_title = collate::without_article(&song.title);
         let sort_artist = collate::without_article(&song.artist);
         let sort_album = collate::without_article(&song.album);
@@ -680,7 +994,7 @@ impl<'a> Writer<'a> {
             ("item_pid", item.into()),
             ("date_accessed", self.now.into()),
         ])?;
-        let sync_id = self.new_sync_id("item_store")?;
+        let sync_id = if sync_id == 0 { self.new_sync_id("item_store")? } else { sync_id };
         self.layout.insert(self.db, "item_store", &[
             ("item_pid", item.into()),
             ("sync_id", sync_id.into()),
@@ -708,6 +1022,97 @@ impl<'a> Writer<'a> {
             self.cover(cover, item, album)?;
         }
         Ok(())
+    }
+
+    // ---- the playlist
+
+    /// Makes the playlist, or brings it up to date: the same songs in the same order, less those
+    /// this library doesn't have. Returns what's in it now.
+    ///
+    /// It looks like one made on the phone itself. Those of a computer show up too, but not while
+    /// Sync Library is on.
+    fn playlist(&mut self, playlist: &Playlist, known: &HashMap<i64, i64>) -> Result<(Vec<i64>, Vec<usize>)> {
+        let (members, left_out) = Here::read(self.db)?.members(playlist, known);
+        let (id, count) = (playlist.id, members.len() as i64);
+        let media_type = if members.is_empty() { 0 } else { SONGS };
+        let order = self.order(&playlist.name)?.order;
+
+        if is_ours(self.db, id)? {
+            self.db.execute(
+                "UPDATE container SET name = ?2, name_order = ?3, date_modified = ?4, contained_media_type = ?5 WHERE container_pid = ?1",
+                params![id, playlist.name, order, self.now, media_type],
+            )?;
+        } else {
+            self.layout.insert(self.db, "container", &[
+                ("container_pid", id.into()),
+                ("name", playlist.name.clone().into()),
+                ("name_order", order.into()),
+                ("date_created", self.now.into()),
+                ("date_modified", self.now.into()),
+                ("contained_media_type", media_type.into()),
+                ("is_owner", 1.into()),
+                ("is_editable", 1.into()),
+                ("play_order", 1.into()),
+                ("filepath", format!("/var/mobile/Media/iTunes_Control/iTunes/OnTheGoPlaylist_{id}.plist").into()),
+            ])?;
+            self.db.execute("INSERT OR IGNORE INTO container_seed (container_pid) VALUES (?1)", [id])?;
+        }
+
+        // A song that stays keeps its row, as when iOS changes a playlist.
+        let mut rows: HashMap<i64, VecDeque<i64>> = HashMap::new();
+        let mut statement = self
+            .db
+            .prepare("SELECT item_pid, container_item_pid FROM container_item WHERE container_pid = ?1 ORDER BY position, container_item_pid")?;
+        let mut there = statement.query([id])?;
+        while let Some(row) = there.next()? {
+            rows.entry(row.get(0)?).or_default().push_back(row.get(1)?);
+        }
+        let mut times: HashMap<i64, usize> = HashMap::new();
+        for (position, item) in (0i64..).zip(&members) {
+            // The same song can be in it more than once.
+            let time = times.entry(*item).or_default();
+            let occurrence = format!("{item}_{time}");
+            *time += 1;
+            if let Some(row) = rows.get_mut(item).and_then(VecDeque::pop_front) {
+                self.db
+                    .prepare_cached("UPDATE container_item SET position = ?2 WHERE container_item_pid = ?1")?
+                    .execute([row, position])?;
+                continue;
+            }
+            self.layout.insert(self.db, "container_item", &[
+                ("container_item_pid", self.new_member_id()?.into()),
+                ("container_pid", id.into()),
+                ("item_pid", (*item).into()),
+                ("position", position.into()),
+                ("uuid", uuid().into()),
+                ("occurrence_id", occurrence.into()),
+            ])?;
+        }
+        for row in rows.into_values().flatten() {
+            self.db.execute("DELETE FROM container_item WHERE container_item_pid = ?1", [row])?;
+        }
+        self.db.execute("DELETE FROM container_item_media_type WHERE container_pid = ?1", [id])?;
+        if count > 0 {
+            self.db.execute(
+                "INSERT INTO container_item_media_type (container_pid, media_type, count) VALUES (?1, ?2, ?3)",
+                [id, SONGS, count],
+            )?;
+        }
+        self.notes.push(format!("playlist: {count} songs, {} left out", left_out.len()));
+        Ok((members, left_out))
+    }
+
+    fn new_member_id(&self) -> Result<i64> {
+        loop {
+            let id: i64 = rand::rng().random_range((1 << 32)..i64::MAX);
+            let used: bool = self
+                .db
+                .prepare_cached("SELECT EXISTS (SELECT 1 FROM container_item WHERE container_item_pid = ?1)")?
+                .query_row([id], |row| row.get(0))?;
+            if !used {
+                return Ok(id);
+            }
+        }
     }
 
     // ---- names
@@ -1126,6 +1531,34 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// What iOS calls songs, among other kinds of media.
+const SONGS: i64 = 8;
+
+/// Whether the playlist is in the library. Its number is a hash, so that anything else has it is
+/// next to impossible, and then it's left alone.
+fn is_ours(db: &Connection, id: i64) -> Result<bool> {
+    let plain: Option<bool> = db
+        .query_row(
+            "SELECT is_hidden = 0 AND distinguished_kind = 0 AND smart_is_folder = 0 FROM container WHERE container_pid = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match plain {
+        Some(false) => refuse("Another playlist has this one's number. Nothing was changed."),
+        plain => Ok(plain.is_some()),
+    }
+}
+
+/// `1B4E28BA-2FA1-41D2-883F-0016D3CCA427`
+fn uuid() -> String {
+    let mut bytes: [u8; 16] = rand::rng().random();
+    bytes[6] = bytes[6] & 0x0f | 0x40;
+    bytes[8] = bytes[8] & 0x3f | 0x80;
+    let hex: String = bytes.iter().map(|b| format!("{b:02X}")).collect();
+    [&hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]].join("-")
+}
+
 /// Whether this library's `grouping_key`s are the ones we'd make.
 fn groups_match(db: &Connection, keys: &Keys) -> bool {
     let (mut matched, mut of) = (0, 0);
@@ -1193,7 +1626,8 @@ fn now() -> i64 {
     unix - 978_307_200
 }
 
-/// Proves that the merged library is the original plus the new songs, and nothing else.
+/// Proves that the merged library is the original plus the new songs, and nothing else. What's in
+/// the playlist is up to [`check_playlist`].
 fn check(original: &Path, merged: &Path, plan: &Plan, respread: bool) -> Result<()> {
     let db = Connection::open(merged)?;
     db.execute("ATTACH DATABASE ?1 AS before", [original.to_string_lossy()])?;
@@ -1235,21 +1669,39 @@ fn check(original: &Path, merged: &Path, plan: &Plan, respread: bool) -> Result<
         }
         let columns: Vec<_> = columns.iter().map(|column| format!("\"{column}\"")).collect();
         let columns = columns.join(", ");
+        // Of the playlists, only the one that's being brought up to date may be different.
+        let but_ours = match &plan.playlist {
+            Some(playlist) if Layout::PLAYLISTS.iter().any(|(its, _)| its == table) => format!("WHERE container_pid != {}", playlist.id),
+            _ => String::new(),
+        };
         let gone = number(&format!(
-            "SELECT COUNT(*) FROM (SELECT {columns} FROM before.\"{table}\" EXCEPT SELECT {columns} FROM main.\"{table}\")"
+            "SELECT COUNT(*) FROM (SELECT {columns} FROM before.\"{table}\" {but_ours} EXCEPT SELECT {columns} FROM main.\"{table}\")"
         ))?;
         if gone != 0 {
             return failed(&format!("{gone} rows of {table} changed"));
+        }
+        // Nor may there be more in any other, which adding songs never does.
+        if Layout::PLAYLISTS.iter().any(|(its, _)| its == table) {
+            let more = number(&format!(
+                "SELECT (SELECT COUNT(*) FROM main.\"{table}\" {but_ours}) - (SELECT COUNT(*) FROM before.\"{table}\" {but_ours})"
+            ))?;
+            if more != 0 {
+                return failed(&format!("{more} rows more in {table}"));
+            }
         }
     }
     if respread {
         for (table, column) in Writer::ORDERS {
             let id = if table == "item_search" { "item_pid" } else { &format!("{table}_pid") };
+            let but_ours = match &plan.playlist {
+                Some(playlist) if table == "container" => format!("AND container_pid != {}", playlist.id),
+                _ => String::new(),
+            };
             let moved = number(&format!(
                 "SELECT COUNT(*) FROM before.{table} o JOIN main.{table} n USING ({id})
                  LEFT JOIN before.sort_map os ON os.name_order = o.{column}
                  LEFT JOIN main.sort_map ns ON ns.name_order = n.{column}
-                 WHERE os.name IS NOT ns.name"
+                 WHERE os.name IS NOT ns.name {but_ours}"
             ))?;
             if moved != 0 {
                 return failed(&format!("{moved} rows of {table} sorted under another name"));
@@ -1285,6 +1737,26 @@ fn check(original: &Path, merged: &Path, plan: &Plan, respread: bool) -> Result<
     )?;
     if whole != added {
         return failed(&format!("{whole} of {added} new songs are complete"));
+    }
+    Ok(())
+}
+
+/// Proves that the playlist holds these songs, in this order.
+fn check_playlist(merged: &Path, playlist: &Playlist, members: &[i64]) -> Result<()> {
+    let db = Connection::open(merged)?;
+    let there: Vec<(i64, i64)> = db
+        .prepare("SELECT position, item_pid FROM container_item JOIN item USING (item_pid) WHERE container_pid = ?1 ORDER BY position")?
+        .query_map([playlist.id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let wanted: Vec<(i64, i64)> = (0..).zip(members.iter().copied()).collect();
+    let is_named: bool = db.query_row(
+        "SELECT COUNT(*) FROM container c JOIN sort_map s USING (name_order)
+         WHERE container_pid = ?1 AND c.name = ?2 AND s.name = ?3",
+        params![playlist.id, playlist.name, sort_name(&playlist.name)],
+        |row| row.get(0),
+    )?;
+    if there != wanted || !is_named {
+        return refuse("The updated library failed its check (playlist). Nothing was changed.");
     }
     Ok(())
 }

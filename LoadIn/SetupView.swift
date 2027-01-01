@@ -63,10 +63,17 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Ready")
                 .font(Look.stencil(.largeTitle))
-            Text("Choose some songs and add them. You won’t need to do this again, only turn LocalDevVPN on, which Load In does for you.")
-            Button("Done") { dismiss() }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
+            Group {
+                if let next = app.sharing.incoming.first(where: { !$0.done }) {
+                    Text("Next, put “\(next.name)” into Music. You won’t need to do this again, only turn LocalDevVPN on, which Load In does for you.")
+                    Button("Continue") { app.sheet = .incoming(next.id) }
+                } else {
+                    Text("Choose some songs and add them. You won’t need to do this again, only turn LocalDevVPN on, which Load In does for you.")
+                    Button("Done") { dismiss() }
+                }
+            }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
         }
     }
 }

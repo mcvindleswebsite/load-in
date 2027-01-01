@@ -27,12 +27,25 @@ enum Core {
     struct Outcome: Decodable {
         var added: Int
         var alreadyThere: [Int]
+        /// Whether the library is a new one now.
+        var changed: Bool
+        /// Songs of a playlist that aren't on this iPhone.
+        var leftOut: Int
         var restarting: Bool
 
         enum CodingKeys: String, CodingKey {
-            case added, restarting
+            case added, changed, restarting
             case alreadyThere = "already_there"
+            case leftOut = "left_out"
         }
+    }
+
+    /// What a playlist from another iPhone still needs here.
+    struct Comparison: Decodable {
+        /// Songs that come as files, but didn't.
+        var files: [Int64]
+        /// Songs that aren't in the library, by Apple Music's numbers.
+        var store: [Int64]
     }
 
     private struct Nothing: Decodable {}

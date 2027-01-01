@@ -10,6 +10,7 @@
 //! Up to step 5 nothing that Music uses has been touched, so if anything goes wrong the copies are
 //! removed and that's that. The old library is kept in this app, to go back to.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,7 +18,7 @@ use std::time::Duration;
 
 use sha1::{Digest as _, Sha1};
 
-use crate::library::{self, Plan, Song};
+use crate::library::{self, Merge, Plan, Playlist, Song};
 use crate::link::{Link, Way};
 use crate::phone::{Phone, Stamp};
 use crate::trouble::{Kind, Result, Trouble, note};
@@ -78,7 +79,10 @@ pub struct Places {
     pub backups: PathBuf,
 }
 
+#[derive(Clone, Debug)]
 pub struct Item {
+    /// What the song is synced under, if it comes with a playlist. Otherwise 0.
+    pub sync_id: i64,
     pub song: Song,
     pub audio: PathBuf,
     /// A JPEG.
@@ -105,8 +109,20 @@ pub struct Outcome {
     pub added: usize,
     /// Positions of songs that were in the library already.
     pub already_there: Vec<usize>,
+    /// Whether the library is a new one now.
+    pub changed: bool,
+    /// Places in a playlist whose songs aren't on this phone, and so not in its copy.
+    pub left_out: Vec<usize>,
     /// Whether the phone took the order to restart.
     pub restarting: bool,
+}
+
+/// What's to go into the library.
+pub(crate) struct Load<'a> {
+    pub items: &'a [Item],
+    /// A playlist to bring up to date with them, and the songs Music itself has added for it: Apple
+    /// Music's number, and the song's in the library.
+    pub playlist: Option<(&'a Playlist, &'a HashMap<i64, i64>)>,
 }
 
 pub type Report = Arc<dyn Fn(Step) + Send + Sync>;
@@ -116,15 +132,15 @@ pub struct Job<C: Connect> {
     phone: Option<Phone>,
     /// Whether a file can take another's place on this phone in one go.
     replaces: bool,
-    places: Places,
+    pub(crate) places: Places,
     /// Set when the person presses Cancel.
     cancel: Arc<AtomicBool>,
-    report: Report,
+    pub(crate) report: Report,
 }
 
 /// A library copied off the phone, with what it looked like at the time.
-struct Snapshot {
-    file: PathBuf,
+pub(crate) struct Snapshot {
+    pub file: PathBuf,
     library: Option<Stamp>,
     log: Option<Stamp>,
 }
@@ -136,7 +152,7 @@ impl<C: Connect> Job<C> {
 
     /// Does something with the phone, connecting again if the connection drops. Whatever it is must
     /// be fine to do twice.
-    async fn with<T>(&mut self, mut what: impl AsyncFnMut(&mut Phone) -> Result<T>) -> Result<T> {
+    pub(crate) async fn with<T>(&mut self, mut what: impl AsyncFnMut(&mut Phone) -> Result<T>) -> Result<T> {
         let mut tries = 0;
         loop {
             let result = match &mut self.phone {
@@ -158,7 +174,7 @@ impl<C: Connect> Job<C> {
         }
     }
 
-    fn go_on(&self) -> Result<()> {
+    pub(crate) fn go_on(&self) -> Result<()> {
         if self.cancel.load(Ordering::Relaxed) { Err(Trouble::cancelled()) } else { Ok(()) }
     }
 
@@ -178,24 +194,38 @@ impl<C: Connect> Job<C> {
     /// them to show up.
     pub async fn add(mut self, items: &[Item], restart: bool) -> Result<Outcome> {
         self.clear_work()?;
-        let result = self.add_all(items).await;
+        let result = self.load(Load { items, playlist: None }).await;
         self.clear_work()?;
         let mut outcome = result?;
-        if outcome.added > 0 {
+        if outcome.changed {
             self.finish(restart, &mut outcome).await;
         }
         Ok(outcome)
     }
 
-    async fn add_all(&mut self, items: &[Item]) -> Result<Outcome> {
+    pub(crate) async fn load(&mut self, what: Load<'_>) -> Result<Outcome> {
         (self.report)(Step::Connecting);
         let first = self.snapshot("first").await?;
         self.clear_leftovers(&first.file).await;
 
-        let songs: Vec<Song> = items.iter().map(|item| item.song.clone()).collect();
-        let plan = library::plan(&first.file, &songs)?;
+        let items = what.items;
+        let (plan, changes) = match what.playlist {
+            None => {
+                let songs: Vec<Song> = items.iter().map(|item| item.song.clone()).collect();
+                (library::plan(&first.file, &songs)?, false)
+            }
+            Some((playlist, known)) => {
+                let songs: Vec<(i64, &Song)> = items.iter().map(|item| (item.sync_id, &item.song)).collect();
+                let mut plan = library::plan_playlist(&first.file, playlist, &songs)?;
+                plan.known = known.clone();
+                let compared = library::compare(&first.file, playlist, known)?;
+                // An empty copy of a playlist that isn't empty helps nobody.
+                let has_any = compared.files.len() + compared.store.len() < playlist.entries.len() || !compared.is_new;
+                (plan, compared.differs && has_any)
+            }
+        };
         let mut outcome = Outcome { already_there: plan.already_there.clone(), ..Outcome::default() };
-        if plan.songs.is_empty() {
+        if plan.songs.is_empty() && !changes {
             note("nothing new to add");
             return Ok(outcome);
         }
@@ -207,13 +237,14 @@ impl<C: Connect> Job<C> {
                 self.remove_uploads().await;
             }
         }
-        result?;
+        outcome.left_out = result?.left_out;
         outcome.added = plan.songs.len();
+        outcome.changed = true;
         Ok(outcome)
     }
 
     /// Everything between deciding what to add and the swap.
-    async fn put_in_place(&mut self, plan: &Plan, items: &[Item]) -> Result<()> {
+    async fn put_in_place(&mut self, plan: &Plan, items: &[Item]) -> Result<Merge> {
         self.copy(plan, items).await?;
 
         let mut tries = 0;
@@ -231,7 +262,7 @@ impl<C: Connect> Job<C> {
                 self.swap().await?;
                 self.forget_uploads();
                 note(format!("added {} songs", plan.songs.len()));
-                return Ok(());
+                return Ok(merge);
             }
             tries += 1;
             note(format!("Music changed the library meanwhile ({tries})"));
@@ -242,7 +273,7 @@ impl<C: Connect> Job<C> {
         }
     }
 
-    async fn finish(&mut self, restart: bool, outcome: &mut Outcome) {
+    pub(crate) async fn finish(&mut self, restart: bool, outcome: &mut Outcome) {
         if !restart {
             return;
         }
@@ -285,7 +316,7 @@ impl<C: Connect> Job<C> {
     // ---- the library
 
     /// Copies the library with its log, which is where its latest changes are.
-    async fn snapshot(&mut self, name: &str) -> Result<Snapshot> {
+    pub(crate) async fn snapshot(&mut self, name: &str) -> Result<Snapshot> {
         let file = self.places.work.join(format!("{name}.sqlitedb"));
         let log = PathBuf::from(format!("{}-wal", file.display()));
         (self.report)(Step::Reading);
@@ -471,7 +502,7 @@ impl<C: Connect> Job<C> {
     // ---- cleaning up
 
     /// Empties the work folder, except for the note about copied files.
-    fn clear_work(&self) -> Result<()> {
+    pub(crate) fn clear_work(&self) -> Result<()> {
         std::fs::create_dir_all(&self.places.work)?;
         for file in std::fs::read_dir(&self.places.work)?.flatten() {
             if file.path() != self.uploads() {

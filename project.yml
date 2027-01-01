@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: "2"
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
     CODE_SIGN_IDENTITY: ""
@@ -37,6 +37,7 @@ targets:
         NSBonjourServices:
           - _remotepairing-pairable-host._tcp
           - _remotepairing._tcp
+        NSAppleMusicUsageDescription: Load In has Music add a shared playlist's Apple Music songs to your library.
         # Stays awake while the code is typed into Settings.
         UIBackgroundModes:
           - audio
@@ -46,9 +47,23 @@ targets:
           - CFBundleURLName: com.mcvindle.loadin
             CFBundleURLSchemes:
               - loadin
-        # Songs shared from other apps.
+        # Playlists from another iPhone.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.mcvindle.loadin.playlist
+            UTTypeDescription: Load In playlist
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification:
+              public.filename-extension:
+                - loadin
+        # Those, and songs shared from other apps.
         LSSupportsOpeningDocumentsInPlace: false
         CFBundleDocumentTypes:
+          - CFBundleTypeName: Load In playlist
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
+            LSItemContentTypes:
+              - com.mcvindle.loadin.playlist
           - CFBundleTypeName: Audio
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate

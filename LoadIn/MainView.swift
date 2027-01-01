@@ -232,22 +232,21 @@ private struct DoneNotice: View {
     var dismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .fontWeight(.semibold)
                 Text(text)
                     .font(.subheadline)
+                Button("Open Music") {
+                    dismiss()
+                    if let music = URL(string: "music://") { openURL(music) }
+                }
+                .buttonStyle(.bordered)
+                .tint(.black)
+                .padding(.top, 10)
             }
-            .layoutPriority(1)
             Spacer(minLength: 0)
-            Button("Open Music") {
-                dismiss()
-                if let music = URL(string: "music://") { openURL(music) }
-            }
-            .buttonStyle(.bordered)
-            .tint(.black)
-            .fixedSize()
             Button("Dismiss", systemImage: "xmark", action: dismiss)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain)

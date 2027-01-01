@@ -15,7 +15,7 @@ async fn main() {
         .map(|file| {
             let audio = PathBuf::from(&file);
             let found = tags::inspect(&audio, &audio.file_name().unwrap().to_string_lossy()).expect(&file);
-            Item { song: found.song, audio, cover: None }
+            Item { sync_id: 0, song: found.song, audio, cover: None }
         })
         .collect();
     let way = Way { address: ADDRESS.into(), ports: vec![], pairing };

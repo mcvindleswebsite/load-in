@@ -4,6 +4,7 @@ import SwiftUI
 struct SetupView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     private enum Step: Int {
         case developerMode = 1, vpn, pair, done
@@ -34,11 +35,14 @@ struct SetupView: View {
                         Button("Open Settings") { Device.openSettings() }
                     }
                     SetupStep(number: 2, title: "LocalDevVPN", isDone: app.device.vpnIsOn, isNext: step == .vpn) {
-                        if Device.hasLocalDevVPN {
+                        if app.device.hasLocalDevVPN {
                             Text("Lets Load In reach this iPhone. Nothing leaves your phone.")
                             Button("Turn on LocalDevVPN") { app.device.turnOnVPN() }
                         } else {
-                            Text("Lets Load In reach this iPhone. Open LocalDevVPN, tap Connect and come back. If you don’t have it, install it with Signulous first.")
+                            Text("Lets Load In reach this iPhone. Nothing leaves your phone. It’s free in the App Store. Get it, then come back here.")
+                            Button("Get LocalDevVPN") {
+                                if let page = Device.getLocalDevVPN { openURL(page) }
+                            }
                         }
                     }
                     SetupStep(number: 3, title: "Pair", isDone: app.device.isPaired, isNext: step == .pair) {
@@ -63,10 +67,17 @@ struct SetupView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Ready")
                 .font(Look.stencil(.largeTitle))
-            Text("Choose some songs and add them. You won’t need to do this again, only turn LocalDevVPN on, which Load In does for you.")
-            Button("Done") { dismiss() }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
+            Group {
+                if let next = app.sharing.incoming.first(where: { !$0.done }) {
+                    Text("Next, put “\(next.name)” into Music. You won’t need to do this again, only turn LocalDevVPN on, which Load In does for you.")
+                    Button("Continue") { app.sheet = .incoming(next.id) }
+                } else {
+                    Text("Choose some songs and add them. You won’t need to do this again, only turn LocalDevVPN on, which Load In does for you.")
+                    Button("Done") { dismiss() }
+                }
+            }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
         }
     }
 }

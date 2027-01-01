@@ -300,13 +300,18 @@ async fn search(address: IpAddr, tried: &[u16]) -> Option<u16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
+
+    /// The tests run side by side, so one can find another's.
+    static SERVICES: Mutex<Vec<u16>> = Mutex::new(vec![]);
 
     /// Answers the first hello the way the phone does.
     async fn pairing_service() -> u16 {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
+        SERVICES.lock().unwrap().push(port);
         tokio::spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
                 tokio::spawn(async move {
@@ -358,6 +363,6 @@ mod tests {
             }
         });
         let found = search(IpAddr::from([127, 0, 0, 1]), &[USUAL_PORT]).await.unwrap();
-        assert!(found == port || found == inner, "{found}");
+        assert!(found == port || SERVICES.lock().unwrap().contains(&found), "{found}");
     }
 }

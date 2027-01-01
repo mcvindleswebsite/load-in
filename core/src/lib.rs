@@ -6,6 +6,8 @@ mod ffi;
 pub mod library;
 pub mod link;
 pub mod pair;
+pub mod parcel;
 pub mod phone;
+pub mod share;
 pub mod tags;
 pub mod trouble;

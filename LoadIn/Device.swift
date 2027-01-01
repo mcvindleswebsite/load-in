@@ -8,6 +8,7 @@ import UIKit
 @Observable
 final class Device {
     private(set) var vpnIsOn = false
+    private(set) var hasLocalDevVPN = false
     /// `nil` if iOS won't say.
     private(set) var developerMode: Bool?
     private(set) var isPaired = false
@@ -39,6 +40,7 @@ final class Device {
 
     func refresh() {
         vpnIsOn = Self.findsVPN()
+        hasLocalDevVPN = Self.findsLocalDevVPN()
         developerMode = Self.readDeveloperMode()
         isPaired = FileManager.default.fileExists(atPath: Files.pairing.filePath)
         if isPaired { finder.start() }
@@ -46,6 +48,16 @@ final class Device {
 
     /// Ports the pairing service says it's on. Usually it's where it always is, so this is a hint.
     var ports: [Int] { finder.ports }
+
+    /// What the core needs to get to this iPhone.
+    var reach: [String: Any] {
+        [
+            "pairing": Files.pairing.filePath,
+            "ports": ports,
+            "work": Files.work.filePath,
+            "backups": Files.backups.filePath,
+        ]
+    }
 
     func forgetPairing() {
         try? FileManager.default.removeItem(at: Files.pairing)
@@ -68,7 +80,10 @@ final class Device {
         return ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27
     }
 
-    static var hasLocalDevVPN: Bool {
+    /// LocalDevVPN's page in the App Store.
+    static let getLocalDevVPN = URL(string: "https://apps.apple.com/app/id6755608044")
+
+    private static func findsLocalDevVPN() -> Bool {
         #if DEBUG
         if Demo.name != nil { return true }
         #endif

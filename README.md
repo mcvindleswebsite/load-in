@@ -10,7 +10,7 @@ https://github.com/mcvindleswebsite/load-in/releases/latest/download/LoadIn.ipa
 ## What it needs
 
 - iOS 27 or later, because that's when an iPhone learned to pair with itself.
-- [LocalDevVPN](https://github.com/jkcoxson/LocalDevVPN). It lets an app reach the phone it's running on. Load In turns it on when needed.
+- [LocalDevVPN](https://apps.apple.com/app/id6755608044), free in the App Store. It lets an app reach the phone it's running on. Load In turns it on when needed.
 - Developer Mode, under Settings › Privacy & Security.
 - Wi-Fi while adding songs. iOS closes this door when the phone is only on mobile data.
 
@@ -19,6 +19,19 @@ https://github.com/mcvindleswebsite/load-in/releases/latest/download/LoadIn.ipa
 1. Open Load In and tap **Set up your iPhone**.
 2. Turn on LocalDevVPN when it asks.
 3. Tap **Get a code**, then go to Settings › Privacy & Security › Developer Mode, scroll to the bottom and tap **Pair with Load In**. Enter your passcode and the code.
+
+## One playlist, two iPhones
+
+Keeps someone else's copy of a playlist the same as yours: songs from Apple Music, your own files and their order.
+
+1. Both iPhones need Load In, set up as above. The other one needs Apple Music for the songs from there.
+2. On yours, tap the playlist button, choose the playlist and who gets it.
+3. Whenever you've changed it in Music, tap **Send update**. Load In opens a text with a file in it: the list, and the songs of yours that haven't gone along before, exactly as they are on your iPhone. Send it.
+4. On the other iPhone, tap the file, open it in Load In and tap **Update and restart**.
+
+A text carries about 100 MB. If the first one is bigger, AirDrop it. After that only new songs go along. Changes made to the copy are replaced by the next update.
+
+Songs from Apple Music aren't in the file. Music on the other iPhone adds them when Load In asks it to. If it doesn't, share the playlist from Music as well and add it there, then update again: Load In uses whichever of its songs it finds.
 
 ## Good to know
 
@@ -36,7 +49,7 @@ Apple doesn't support any of this, and a future iOS may keep its library differe
 
 | | |
 | --- | --- |
-| `core/` | The Rust half: reading files, pairing, the connection, the library. `cargo test` runs it against a copy of iOS 27.2's library layout, and `tests/end-to-end.sh` (Linux, as root) adds songs to a stand-in iPhone the whole way: pairing, tunnel, files, library, restart. |
+| `core/` | The Rust half: reading files, pairing, the connection, the library, playlists for another iPhone. `cargo test` runs it against a copy of iOS 27.2's library layout, and `tests/end-to-end.sh` (Linux, as root) adds songs to a stand-in iPhone the whole way: pairing, tunnel, files, library, restart. |
 | `LoadIn/` | The app, in SwiftUI. |
 | `.github/workflows/` | *Build IPA* makes the unsigned IPA. *Checks* runs the tests and puts pictures of every screen on the `screenshots` branch. |
 

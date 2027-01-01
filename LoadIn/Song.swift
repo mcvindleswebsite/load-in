@@ -113,6 +113,10 @@ enum Files {
     static let work = folder(support.appending(path: "Work"))
     /// Copies of the music library from before songs were added.
     static let backups = folder(support.appending(path: "Earlier libraries"))
+    /// Playlists from other iPhones, each in a folder of its own.
+    static let received = folder(support.appending(path: "Received"))
+    /// Updates on their way to other iPhones.
+    static let outgoing = support.appending(path: "Outgoing")
     static let pairing = support.appending(path: "pairing.plist")
     static let log = support.appending(path: "Load In log.txt")
 

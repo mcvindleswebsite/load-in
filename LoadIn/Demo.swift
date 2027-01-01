@@ -89,6 +89,11 @@ enum Demo {
         case "packed": app.adder.pretend(.packed(parcel(size: 24_300_000, fits: true, leftOut: ["Halo"])), .send(link))
         case "big": app.adder.pretend(.packed(parcel(size: 612_000_000, fits: false)), .send(link))
         case "sent": app.adder.pretend(.sent, .send(link))
+        case "text":
+            var real = parcel(size: 1, fits: true)
+            real.files = ["/tmp/Tapes.loadin"]
+            app.adder.pretend(.packed(real), .send(link))
+            app.text(real, for: PlaylistLink(playlist: 1, name: "Tapes", person: "Kate", number: "(555) 564-8583"))
         case "waiting": app.sharing.pretend(links: [], incoming: [new])
         case "incoming":
             app.sharing.pretend(links: [], incoming: [new])

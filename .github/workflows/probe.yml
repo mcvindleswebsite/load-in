@@ -1,0 +1,55 @@
+name: Probe
+on:
+  push:
+    branches: [playlists]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            core/target
+          key: core-sim-${{ hashFiles('core/Cargo.lock') }}
+      - run: tools/build-core.sh aarch64-apple-ios-sim
+      - run: |
+          brew install xcodegen
+          xcodegen generate --spec probe.yml
+          mkdir -p /tmp/probe
+          python3 -I probe/sample.py core/tests/audio/full.mp3 /tmp/Tapes.loadin
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project LoadIn.xcodeproj -scheme Probe -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" build-for-testing 2>&1 | grep -E "error:|\*\* |failed"
+      - name: Put the file into Files
+        run: |
+          device=$(xcrun simctl list devices available | grep -m1 'iPhone 17 Pro (' | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "device=$device" >> $GITHUB_ENV
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b >/dev/null
+          xcrun simctl install "$device" build/Build/Products/Debug-iphonesimulator/LoadIn.app
+          xcrun simctl launch "$device" com.apple.DocumentsApp
+          sleep 15
+          root=~/Library/Developer/CoreSimulator/Devices/$device/data/Containers/Shared/AppGroup
+          find "$root" -maxdepth 2 -name "File Provider Storage" | while read -r place; do
+            echo "$place"; cp /tmp/Tapes.loadin "$place/"; done
+          xcrun simctl openurl "$device" "file:///tmp/Tapes.loadin" || true
+          sleep 6
+          xcrun simctl io "$device" screenshot /tmp/probe/00-openurl.png
+      - name: Look
+        run: |
+          xcodebuild -project LoadIn.xcodeproj -scheme Probe -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" test-without-building 2>&1 | grep -E "error:|Test Case|PROBE|\*\* |failed" || true
+      - name: Publish
+        if: always()
+        run: |
+          cd /tmp/probe
+          git init -q -b ping
+          git add .
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "Probe of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ping

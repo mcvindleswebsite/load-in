@@ -1,0 +1,23 @@
+include: project.yml
+targets:
+  Probe:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: probe
+        includes: ["*.swift"]
+    dependencies:
+      - target: LoadIn
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.mcvindle.loadin.probe
+schemes:
+  Probe:
+    build:
+      targets:
+        LoadIn: all
+        Probe: [test]
+    test:
+      targets:
+        - Probe

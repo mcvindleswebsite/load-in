@@ -155,21 +155,27 @@ final class Adder {
         if !needs.store.isEmpty {
             show("Adding from Apple Music", part: 0.1)
             isAllowed = await AppleMusic.isAllowed()
-            if isAllowed { try await addFromAppleMusic(needs.store) }
-            // What Music adds takes a moment to show up in the library.
-            let added = Set(known.keys).intersection(needs.store)
-            for _ in 0..<5 where !added.isDisjoint(with: needs.store) {
-                try await Task.sleep(for: .seconds(2))
-                try goOn()
-                needs = try await Core.ask(request("compare", for: playlist, device: device))
+            if isAllowed {
+                let look = { try await Core.ask(self.request("compare", for: playlist, device: device)) as Core.Comparison }
+                let asked = try await addFromAppleMusic(needs.store, look: look)
+                // What Music adds takes a moment to show up in the library.
+                for _ in 0..<8 where !asked.isDisjoint(with: needs.store) {
+                    try await Task.sleep(for: .seconds(2))
+                    try goOn()
+                    needs = try await look()
+                }
+                Core.note("Music was asked for \(asked.count) songs, \(needs.store.count) are missing")
             }
         }
         if needs.files.isEmpty && needs.store.isEmpty { return nil }
         return Shortage(files: needs.files.count, store: needs.store.count, isAllowed: isAllowed)
     }
 
-    private func addFromAppleMusic(_ numbers: [Int64]) async throws {
-        var failures = 0
+    /// Asks Music for one song after the other, and returns the ones that should turn up.
+    private func addFromAppleMusic(_ numbers: [Int64], look: () async throws -> Core.Comparison) async throws -> Set<Int64> {
+        var asked: Set<Int64> = []
+        var refusals = 0
+        var patience: TimeInterval = 15
         for (index, number) in numbers.enumerated() {
             try goOn()
             show(
@@ -177,16 +183,31 @@ final class Adder {
                 detail: numbers.count > 1 ? "\(index + 1) of \(numbers.count)" : "",
                 part: 0.1 + 0.2 * Double(index) / Double(numbers.count)
             )
-            if let song = await AppleMusic.add(number) {
-                known[number] = song
-                failures = 0
-            } else {
-                failures += 1
+            var answer = await AppleMusic.add(number, patience: patience)
+            if answer == .silent, patience > 1 {
+                if try await look().store.contains(number) {
+                    answer = .refused
+                } else {
+                    // It does add them, it just doesn't say so. No need to wait for it any more.
+                    Core.note("Music adds songs without a word")
+                    patience = 1
+                }
+            }
+            switch answer {
+            case .refused:
+                refusals += 1
                 // No subscription, most likely. The rest wouldn't work either.
-                if failures == 3 { break }
+                if refusals == 3 { return asked }
+            case .added(let song):
+                if let song { known[number] = song }
+                asked.insert(number)
+                refusals = 0
+            case .silent:
+                asked.insert(number)
+                refusals = 0
             }
         }
-        Core.note("Music added \(known.keys.filter(numbers.contains).count) of \(numbers.count) songs")
+        return asked
     }
 
     private func request(_ what: String, for playlist: Incoming, device: Device) -> [String: Any] {

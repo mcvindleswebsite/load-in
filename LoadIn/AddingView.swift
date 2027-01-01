@@ -112,7 +112,7 @@ struct AddingView: View {
                 } else if parcel.fits {
                     Text("“\(parcel.name)” with \(new(parcel)) in original quality, \(size(parcel)).")
                 } else {
-                    Text("\(new(parcel, startsSentence: true)) in original quality come to \(size(parcel)), and a text carries about 100 MB. AirDrop it while you’re together. After that only new files go along, and those fit.")
+                    Text("\(new(parcel, startsSentence: true)) in original quality come to \(size(parcel)), and a text carries about 100 MB. AirDrop it if you’re together, or save it to iCloud Drive and share it from there. After this one only new files go along.")
                 }
                 if !parcel.leftOut.isEmpty {
                     Text("Can’t go along, because it’s neither on Apple Music nor a file on this iPhone: \(parcel.leftOut.formatted()).")

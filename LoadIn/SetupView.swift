@@ -4,6 +4,7 @@ import SwiftUI
 struct SetupView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     private enum Step: Int {
         case developerMode = 1, vpn, pair, done
@@ -34,11 +35,14 @@ struct SetupView: View {
                         Button("Open Settings") { Device.openSettings() }
                     }
                     SetupStep(number: 2, title: "LocalDevVPN", isDone: app.device.vpnIsOn, isNext: step == .vpn) {
-                        if Device.hasLocalDevVPN {
+                        if app.device.hasLocalDevVPN {
                             Text("Lets Load In reach this iPhone. Nothing leaves your phone.")
                             Button("Turn on LocalDevVPN") { app.device.turnOnVPN() }
                         } else {
-                            Text("Lets Load In reach this iPhone. Open LocalDevVPN, tap Connect and come back. If you don’t have it, install it with Signulous first.")
+                            Text("Lets Load In reach this iPhone. Nothing leaves your phone. It’s free in the App Store. Get it, then come back here.")
+                            Button("Get LocalDevVPN") {
+                                if let page = Device.getLocalDevVPN { openURL(page) }
+                            }
                         }
                     }
                     SetupStep(number: 3, title: "Pair", isDone: app.device.isPaired, isNext: step == .pair) {

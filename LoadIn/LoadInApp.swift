@@ -140,7 +140,7 @@ final class AppModel {
             return
         }
         guard device.vpnIsOn else {
-            if Device.hasLocalDevVPN {
+            if device.hasLocalDevVPN {
                 adder.dismiss()
                 isWaiting = true
                 device.turnOnVPN()

@@ -10,7 +10,7 @@ https://github.com/mcvindleswebsite/load-in/releases/latest/download/LoadIn.ipa
 ## What it needs
 
 - iOS 27 or later, because that's when an iPhone learned to pair with itself.
-- [LocalDevVPN](https://github.com/jkcoxson/LocalDevVPN). It lets an app reach the phone it's running on. Load In turns it on when needed.
+- [LocalDevVPN](https://apps.apple.com/app/id6755608044), free in the App Store. It lets an app reach the phone it's running on. Load In turns it on when needed.
 - Developer Mode, under Settings › Privacy & Security.
 - Wi-Fi while adding songs. iOS closes this door when the phone is only on mobile data.
 
